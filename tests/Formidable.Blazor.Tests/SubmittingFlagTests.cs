@@ -435,13 +435,14 @@ public class SubmittingFlagTests : BunitContext
         Assert.False(form.Engine.IsSubmitting);
     }
 
-    // An engine written before the flag existed answers false, even while the engine it wraps
-    // runs a submit, and so does a context a test builds over it by hand.
+    // An engine written before the flag existed (the fixture RequiredMembersOnlyEngine) answers
+    // false, even while the engine it wraps runs a submit, and so does a context a test builds
+    // over it by hand.
     [Fact]
     public async Task An_engine_without_the_flag_reads_no_submit_running()
     {
         using var form = BuildEngine();
-        IFormidableEngine predating = new EngineWithoutTheFlag(form.Engine);
+        IFormidableEngine predating = new RequiredMembersOnlyEngine(form.Engine);
         form.Validator.Hold = true;
         var submit = predating.ValidateForSubmitAsync();
         Assert.True(await UntilAsync(() => form.Validator.Runs > 0));
@@ -968,51 +969,5 @@ public class SubmittingFlagTests : BunitContext
         Assert.True((await submit).CanProceed);
         Assert.False(captured.IsSubmitting);
         Assert.False(root.Instance.Engine.IsSubmitting);
-    }
-
-    /// <summary>An engine written before the flag existed: it forwards every member it knows to a real engine and implements no flag.</summary>
-    private sealed class EngineWithoutTheFlag(IFormidableEngine inner) : IFormidableEngine
-    {
-        public EditContext EditContext => inner.EditContext;
-
-        public FieldRegistry Registry => inner.Registry;
-
-        public FormidableOptions Options => inner.Options;
-
-        public bool IsValidating => inner.IsValidating;
-
-        public bool HasSubmitted => inner.HasSubmitted;
-
-        public bool IsFormValid => inner.IsFormValid;
-
-        public event EventHandler<FormidableStateChangedEventArgs>? StateChanged
-        {
-            add => inner.StateChanged += value;
-            remove => inner.StateChanged -= value;
-        }
-
-        public event EventHandler<FormidableValidationFaultedEventArgs>? ValidationFaulted
-        {
-            add => inner.ValidationFaulted += value;
-            remove => inner.ValidationFaulted -= value;
-        }
-
-        public FieldState GetFieldState(FieldIdentifier field) => inner.GetFieldState(field);
-
-        public FieldRequirement GetFieldRequirement(FieldIdentifier field) => inner.GetFieldRequirement(field);
-
-        public IReadOnlyList<ValidationIssue> GetIssues(FieldIdentifier field) => inner.GetIssues(field);
-
-        public IReadOnlyList<VisibleIssue> GetVisibleIssues() => inner.GetVisibleIssues();
-
-        public void MarkTouched(FieldIdentifier field) => inner.MarkTouched(field);
-
-        public Task<SubmitOutcome> ValidateForSubmitAsync(CancellationToken cancellationToken = default) =>
-            inner.ValidateForSubmitAsync(cancellationToken);
-
-        public Task DiscloseLoadedValuesAsync(CancellationToken cancellationToken = default) =>
-            inner.DiscloseLoadedValuesAsync(cancellationToken);
-
-        public void ApplyServerIssues(IEnumerable<ValidationIssue> issues) => inner.ApplyServerIssues(issues);
     }
 }

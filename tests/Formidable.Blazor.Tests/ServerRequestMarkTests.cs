@@ -433,9 +433,10 @@ public class ServerRequestMarkTests : BunitContext
         await Services.DisposeAsync();
     }
 
-    // An engine written before the mark existed implements neither new member. Its mark is the
-    // default one and its marked apply is the interface's own: it applies the reply through the
-    // unmarked member and answers true, whatever came after the mark.
+    // An engine written before the mark existed implements neither new member (the fixture
+    // RequiredMembersOnlyEngine). Its mark is the default one and its marked apply is the
+    // interface's own: it applies the reply through the unmarked member and answers true,
+    // whatever came after the mark.
     [Fact]
     public async Task An_engine_without_the_mark_applies_every_marked_reply()
     {
@@ -443,7 +444,7 @@ public class ServerRequestMarkTests : BunitContext
         var rules = new ReservationRules();
         var cut = RenderHost(model, rules, Options("judged"), attach: false);
         await SettleAsync(cut);
-        IFormidableEngine older = new EngineWithoutTheMark(Engine(cut));
+        IFormidableEngine older = new RequiredMembersOnlyEngine(Engine(cut));
 
         var sentAt = await cut.InvokeAsync(() => older.MarkServerRequest());
         await EditAsync(cut, "Code", "B2");
@@ -888,7 +889,7 @@ public class ServerRequestMarkTests : BunitContext
         var cut = RenderHost(model, new ReservationRules(), Options("judged"), attach: route == "validator");
         await SettleAsync(cut);
         var sentAt = await MarkAsync(cut, route);
-        IFormidableEngine older = new EngineWithoutTheMark(Engine(cut));
+        IFormidableEngine older = new RequiredMembersOnlyEngine(Engine(cut));
 
         await cut.InvokeAsync(() =>
         {
@@ -1488,51 +1489,5 @@ public class ServerRequestMarkTests : BunitContext
             inner.AddAttribute(12, "onclick", EventCallback.Factory.Create(this, Send));
             inner.CloseElement();
         }
-    }
-
-    /// <summary>An engine written before the mark existed: it forwards every member it knows to a real engine and implements neither new one.</summary>
-    private sealed class EngineWithoutTheMark(IFormidableEngine inner) : IFormidableEngine
-    {
-        public EditContext EditContext => inner.EditContext;
-
-        public FieldRegistry Registry => inner.Registry;
-
-        public FormidableOptions Options => inner.Options;
-
-        public bool IsValidating => inner.IsValidating;
-
-        public bool HasSubmitted => inner.HasSubmitted;
-
-        public bool IsFormValid => inner.IsFormValid;
-
-        public event EventHandler<FormidableStateChangedEventArgs>? StateChanged
-        {
-            add => inner.StateChanged += value;
-            remove => inner.StateChanged -= value;
-        }
-
-        public event EventHandler<FormidableValidationFaultedEventArgs>? ValidationFaulted
-        {
-            add => inner.ValidationFaulted += value;
-            remove => inner.ValidationFaulted -= value;
-        }
-
-        public FieldState GetFieldState(FieldIdentifier field) => inner.GetFieldState(field);
-
-        public FieldRequirement GetFieldRequirement(FieldIdentifier field) => inner.GetFieldRequirement(field);
-
-        public IReadOnlyList<ValidationIssue> GetIssues(FieldIdentifier field) => inner.GetIssues(field);
-
-        public IReadOnlyList<VisibleIssue> GetVisibleIssues() => inner.GetVisibleIssues();
-
-        public void MarkTouched(FieldIdentifier field) => inner.MarkTouched(field);
-
-        public Task<SubmitOutcome> ValidateForSubmitAsync(CancellationToken cancellationToken = default) =>
-            inner.ValidateForSubmitAsync(cancellationToken);
-
-        public Task DiscloseLoadedValuesAsync(CancellationToken cancellationToken = default) =>
-            inner.DiscloseLoadedValuesAsync(cancellationToken);
-
-        public void ApplyServerIssues(IEnumerable<ValidationIssue> issues) => inner.ApplyServerIssues(issues);
     }
 }
