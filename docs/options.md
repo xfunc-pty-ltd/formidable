@@ -130,7 +130,8 @@ re-check off, and then only two kinds of check change what a submit showed befor
   runs, is unset.
 
 With the re-check off and `LiveProfile` set to fewer rules than `SubmitProfile`, a message a submit
-showed stays until the next submit or load of values, even once its field is fixed.
+showed stays until the next submit or load of values, even once its field is fixed, unless your page
+calls `Forget` for the field.
 
 The timer behind it takes a wait from zero to just under 4294967295 milliseconds (about 49.7 days).
 The form treats a longer wait as `Timeout.InfiniteTimeSpan`. It treats any other negative wait as
@@ -483,9 +484,9 @@ Set it for the whole app with
 `builder.Services.AddFormidableBlazor(options => options.LiveDisclosure = LiveIssueDisclosure.EngagedAndVisible);`.
 
 Under the default, engagement alone discloses: a field a committed change has named, or one a draft
-load adopted, shows its live issues on every surface, rendered or not. The exception, under either
-value, is a field a component renders with `WaitForSubmit`: it shows none until a submit or server
-reply has answered.
+load adopted, shows its live issues on every surface, rendered or not, unless the page has called
+`Forget` for it since. The exception, under either value, is a field a component renders with
+`WaitForSubmit`: it shows none until a submit or server reply has answered.
 
 Under the default, registration decides only two things on the live channel. A field that leaves
 the page is no longer engaged, so its message goes with the next change to which fields are on

@@ -15,10 +15,10 @@ Formidable exists because that failure needs an audience-aware home, not a per-f
 channels carry a message to the screen, and they play by different rules. As you edit, a message
 shows at a field you have changed (an engaged field), and a field nobody has changed stays quiet.
 
-At submit, an issue surfaces when something says it has an audience. That is markup that renders
-its field, an earlier submit or server reply that showed the field (the form then watches it), or
-an explicit override. A submit that can show nothing says so out loud, with a message of the form's
-own called the defensive gate.
+At submit, an issue surfaces when something says it has an audience. That is markup that renders its
+field, an earlier submit or server reply that showed the field (the form then watches it, unless
+your page forgets it), or an explicit override. A submit that can show nothing says so out loud,
+with a message of the form's own called the defensive gate.
 
 Here is one failing rule, from the moment it fails to the moment the user reads it:
 
@@ -98,6 +98,9 @@ the hold `WaitForSubmit` puts on a field.
 [the override](#disclosureoverride-the-escape-hatch) answers `true` for can stay after its field
 leaves the page ([how long it stays](#how-long-does-the-override-keep-a-live-message)).
 
+Engagement also ends when your page calls `Forget` for the field, and its message goes at once,
+under either policy ([below](#why-is-it-still-showing-and-when-does-it-clear)).
+
 Why: [how the engine works: the live view](how-the-engine-works.md#the-live-view).
 
 ## Why did it appear when I pressed Submit?
@@ -128,12 +131,14 @@ A warning or an info at submit shows only where something renders its field too;
 dropped in silence, since it blocks nothing.
 
 The decision is taken as you press Submit, not continuously, and it decides which fields the form
-watches. That set only grows: a later blocked submit adds to it, and so does a server reply.
+watches. That set grows: a later blocked submit adds to it, and so does a server reply. Only a
+passing submit, a reset or a `Forget` call takes a field out
+([below](#why-is-it-still-showing-and-when-does-it-clear)).
 
-A watch also outlives the markup. Until the form passes or is reset, the field's answer keeps
-surfacing whether or not anything still renders it. So a field one submit showed and you hid again
-still shows at the next submit, in a summary. The field's own message left with the field, so a
-submit with every failing field hidden also shows
+A watch also outlives the markup. Until the form passes or is reset, or your page forgets the field,
+its answer keeps surfacing whether or not anything still renders it. So a field one submit showed
+and you hid again still shows at the next submit, in a summary. The field's own message left with
+the field, so a submit with every failing field hidden also shows
 [the gate](#why-is-the-submit-blocked-with-no-message-in-sight).
 
 Pressing Submit also replaces every live message with the submit's own answer; on a rendered field
@@ -213,8 +218,19 @@ announcement the gate exists to make is the one most likely to be dropped
 The gate gives way the moment there is a real message to give way to: an error on a field something
 renders, a server error on a field on screen, or an answer that comes back clean. A clean answer,
 one with no error in it, does not take the gate down while a server error still stands off screen.
-A submit that passes takes it down whatever stands. Short of one of those, only a reset takes it
-down.
+A submit that passes takes it down whatever stands.
+
+Short of one of those, only a reset takes it down, or a `Forget` call naming the fields that hold
+the only errors left. If a field the call names fails a rule once emptied, then
+with the defaults the check the call starts finds that failure, and the gate appears again once
+that check has run, unless that check also shows an error on a field on screen (the end of this
+section explains why).
+
+Where your options leave no check that would find the failure (a `LiveDebounce` and a
+`RefreshDebounce` that both never pass, say), the gate stays down until a submit or a load of
+values checks the form.
+
+Forgetting a field can also make the gate appear again, as the end of this section shows.
 
 A control Formidable does not wrap counts as rendering its field only with [an
 anchor](#formidablefieldanchor-for-raw-and-foreign-controls) beside it.
@@ -241,6 +257,17 @@ The third is a field the form is still watching, hidden again before the next su
 The other is a server reply whose errors all name fields that are off screen. A summary lists those
 errors, but on a form without one, nothing else would say why the save was refused.
 
+Forgetting a field can make the gate appear again, for example in this order of events. First, a
+blocked submit or a server reply has errors that nothing on screen can show, so the gate appears.
+Later the gate gives way, say because the visitor brings the failing field back and fixes it. Then
+your page empties a field in code and calls `Forget` for it.
+
+The forgotten field shows nothing, but if it fails, its error still blocks a submit. With nothing
+else on screen to explain the block, the gate appears again, and the next submit decides it afresh.
+A submit that showed an error on screen, or passed, leaves nothing for a forget to bring back.
+After a server reply whose errors all name fields off screen, an error on a field on screen can
+keep the gate from showing; forgetting that field can make the gate appear for the first time.
+
 Why: [how the engine works: the gate](how-the-engine-works.md#the-gate-latch).
 
 ## Why is it still showing, and when does it clear?
@@ -249,7 +276,7 @@ Because a message a submit revealed keeps answering for its field as you edit, a
 going nor its coming back waits for a second submit. Fix the value and the message clears, because
 the rule stopped producing it; break the value again and the message returns. What ends the watch
 itself is a successful submit or a reset of the form (`ResetAsync`, or a model swap, either of
-which rebuilds it), each clearing every watch at once. Nothing else removes a field from it.
+which rebuilds it), each clearing every watch at once.
 
 With the defaults (`LiveProfile` and `LiveDebounce` both `null`) the clearing and the return both
 happen on the edit itself rather than after `RefreshDebounce`. Otherwise the clearing waits for
@@ -258,12 +285,39 @@ submit (`RefreshDebounce`, 300 ms by default). The other is your own live check,
 `LiveProfile` leaves it running the submit profile. A return can be quicker: your live check shows
 the error again as soon as it runs the rule.
 
+Your page can also end one field's watch early, with `Forget`. It calls `Forget` after emptying a
+field in code, because another answer made the old value meaningless
+([the recipe](recipes.md#i-want-to-empty-a-field-in-code)). A passing submit, a reset and `Forget`
+are the only things that end a field's watch.
+
+A forgotten field shows none of Formidable's messages on any surface and no state class from its
+checks, as if nobody had filled it in, and tabbing through it shows nothing.
+
+Calling `Forget` starts the same checks your own edit would, such as your live check and, after a
+submit or a server reply, the whole-form re-check. With the defaults, those checks bring the other
+fields up to date. No message for the forgotten field comes
+from them, though on a form with async rules it can show "checking" while they run.
+
+The forgotten field speaks again in the same ways as a field nobody has filled in. A change you
+commit to it makes its messages show as you edit again. The next submit checks it like any other
+field: it blocks the submit while it fails, and its message shows if the field is on screen. A
+server reply that names it shows on it too, and a load of values treats it as any other field.
+
 A message a server reply put on screen follows a different rule. A live check for its field leaves
 it standing. It goes at the whole-form re-check after your next committed edit (or after a field
 leaves the form), at the next submit, or at a load of values (`DiscloseLoadedValuesAsync`). A field
 joining the form leaves it standing, unless an edit brought it in or another field left with it.
 With `RefreshDebounce` at `Timeout.InfiniteTimeSpan` no whole-form re-check runs, so the message
 stands until the next submit or load of values.
+
+`Forget` does not wait for any of those. It takes the reply's messages off the fields it names at
+once.
+
+The reply's messages on other fields stay until the whole-form re-check, which the call starts as
+your own edit would after a submit or a server reply. When that re-check runs, a message only the
+server raised goes. With `RefreshDebounce` at `Timeout.InfiniteTimeSpan` no re-check runs, so the
+other fields' server messages stay until the next submit, a load of values, a later reply the form
+applies, a `Forget` naming their fields, or a reset.
 
 Where a client rule fails the same way as a server message, that rule's message stays through the
 re-check, because the client's own answer still holds it
@@ -292,7 +346,8 @@ Why: [how the engine works: what green reads](how-the-engine-works.md#the-submit
 
 ## The two patterns
 
-The disclosure sample teaches two different shapes, and they are not interchangeable. The wrong one
+The disclosure sample teaches two different shapes of conditional section, and they are not
+interchangeable. The wrong one
 either nags the user for fields they haven't reached, or makes a valid answer unsubmittable.
 
 ### Pattern 1 — UI-gated sections
@@ -528,7 +583,8 @@ A path such as `Lines[2].Sku` leads to whichever row is third in the list, so a 
 message while it is where the last check found it.
 
 A row deleted while on screen loses its message at once. A row removed with `RemoveItem` while off
-the page loses its message once the check that `RemoveItem` starts has finished.
+the page loses its message once the check that `RemoveItem` starts has finished. A field your page
+forgets loses its message at once, on the page or off it.
 
 A row off the page can also lose its message after a list change moves it to another place in the
 list: a reorder, say, or an earlier row added or removed. A check that finishes after the move finds
@@ -547,7 +603,8 @@ Why: [how the engine works: the live view](how-the-engine-works.md#the-live-view
 **Samples:** [`/disclosure`](../samples/Formidable.Sample/Pages/Disclosure.razor). Its
 suppressed-issue list reflects only the most recent submit (cleared as each submit starts, so a
 fully disclosed submit leaves it empty), and its summary-less form shows the defensive gate arriving
-through `FormidableModelMessage` instead of a summary entry.
+through `FormidableModelMessage` instead of a summary entry. Its third form empties `Suburb` in code
+whenever `City` changes, and calls `Forget` for it.
 [`/workout`](../samples/Formidable.Sample/Pages/Workout.razor) shows the same UI-gating pattern
 (catering toggled off over an unconditional `DietaryNotes` rule) and the defensive gate inside a
 composite form.

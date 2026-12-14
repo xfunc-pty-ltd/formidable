@@ -22,8 +22,8 @@ set, the server-issue store, the gate arming, the fault issue and `HasSubmitted`
 written to a channel except through its sources.
 
 Every write lands on the renderer's dispatcher, and a pass writes a source only while it is still
-the current pass. `ApplyServerIssues` writes synchronously on the calling thread, and a departure
-from the page that drops a field's live verdict drops it the same way.
+the current pass. `ApplyServerIssues` and `Forget` write synchronously on the calling thread, and a
+departure from the page that drops a field's live verdict drops it the same way.
 
 What an issue read returns is computed from those sources at read time. The live view is the
 live verdicts read through the engaged set, then through the submit hold and the disclosure policy
@@ -111,8 +111,9 @@ hand in, not in how they run. Four kinds are passes; the
 [`TrackFormValidity` probe](#the-trackformvalidity-probe) is the fifth thing the engine runs and
 is not a pass.
 
-**Live.** Started by a committed field change (the `EditContext`'s field-changed notification),
-and by the load pass's tail for the fields it adopted. It runs [`LiveProfile`](options.md#liveprofile)
+**Live.** Started by a committed field change (the `EditContext`'s field-changed notification), by
+a `Forget` call for the fields it names ([what `Forget` clears](#what-forget-clears)), and by the
+load pass's tail for the fields it adopted. It runs [`LiveProfile`](options.md#liveprofile)
 when set and the submit profile instance otherwise.
 
 Its pending indicator covers the triggering fields, and the fields of a pass it supersedes when it
@@ -121,8 +122,8 @@ an earlier refresh still waiting for that answer
 ([supersession and deferral](#supersession-and-deferral)).
 
 The verdict answers the whole engaged set as snapshotted when the pass began (less any field that
-left the page meanwhile), so a cross-field error can clear, or appear, on a field the triggering
-edit never named.
+left the page meanwhile, or that `Forget` named), so a cross-field error can clear, or appear, on a
+field the triggering edit never named.
 
 When the live profile is the submit profile instance, the same report also rebuilds the submit
 channel's source. The server store is left standing: a live pass is an edit's own answer, not the
@@ -163,7 +164,8 @@ checks again, at most twice, as the same pass
 values the model held as its last check began.
 
 **Refresh.** Started by the refresh timer, which three things arm (and the end of a pass its fire
-waited for arms again): a field change once `HasSubmitted` is true or a submit is in flight
+waited for arms again): a field change or a `Forget` call once `HasSubmitted` is true or a submit
+is in flight
 (`ApplyServerIssues` also sets `HasSubmitted`); any move in the rendered field set, the first
 render included; and a server apply that held answers back
 ([what an apply writes](#what-an-apply-writes)). It runs the submit profile whole-model.
@@ -250,9 +252,10 @@ is `null` by default, which starts the live pass inside the notification itself.
 shared timer; a further change within the window re-arms it, and the fire snapshots and clears
 the accumulated fields and runs one live pass for all of them.
 
-A field-set move prunes from the window's accumulator the departed fields it prunes from the
-engaged set. So a field [the live view](#the-live-view) keeps engaged keeps its place in the
-window, and the fire checks the value the field left with. A fire that finds the accumulator
+A field-set move prunes from the window's accumulator every departed field the engaged set no
+longer holds: one the move prunes from it, and one `Forget` took out of it. So a field
+[the live view](#the-live-view) keeps engaged keeps its place in the window, and the fire checks
+the value the field left with. A fire that finds the accumulator
 empty starts no live pass; the validity probe still runs on that fire.
 
 [`RefreshDebounce`](options.md#refreshdebounce) (300 ms) arms the refresh timer the same way from
@@ -433,8 +436,11 @@ the same stamp starts from answered rules.
 **What "fresh" means.** A verdict is fresh for a pass when the two edit stamps agree. The engine
 counts field-changed notifications in `_editStamp`; a pass reads the count as it begins and
 stamps every verdict it writes with what it read. The count moves on a notification, never on a
-mutation. `DiscloseLoadedValuesAsync` moves it too, because a page calling it is saying outright
-that the model now holds values nothing notified for.
+mutation.
+
+`DiscloseLoadedValuesAsync` moves it too, because a page calling it is saying outright that the
+model now holds values nothing notified for. `Forget` moves it once per call that names a field,
+for the same reason.
 
 A profile-scoped verdict is additionally fresh only for the profile instance it ran under. A
 verdict is profile-scoped when its execution consulted a child-scope decision the profile itself
@@ -657,8 +663,8 @@ faults or is cancelled, whatever tracking says by then. The fire numbers it and 
 started, so only its own exits end it, and the bound below has a start to run from. No other
 probe is consulted: those are fire-and-forget, with no start time to bound them by.
 
-The sixth is the handler of a committed change or of a server apply, from its start until it
-returns, when the branch it is about to run will arm or start one of the five
+The sixth is the handler of a committed change, a `Forget` call or a server apply, from its start
+until it returns, when the branch it is about to run will arm or start one of the five
 (`_reAnswerArmsBeforeReturn`). The publishes that handler raises before the arm then serve a held
 vouch, so a first touch does not drop every green sibling. A nested change keeps an outer handler's
 promise through its own run.
@@ -787,8 +793,8 @@ An end without an answer gives the record back in the dispatch that arms the def
 
 - the refresh is armed again, as a refresh fire that deferred is, and once `HasSubmitted` is true
   the fields it was answering wait for it, or for a live pass that runs the submit profile;
-- the live pass runs again for those of its fields still engaged, through the debounce window when
-  `LiveDebounce` is set and at once when it is not;
+- the live pass runs again for those of its fields that are engaged, or not departed, through
+  the debounce window when `LiveDebounce` is set and at once when it is not;
 - with `TrackFormValidity` on, `IsFormValid` is owed the check a landing an edit outdated owes
   ([the probe's section](#the-trackformvalidity-probe)), but only where it can be stale: a load is
   in the record, a refresh was superseded, or an edit came after the record opened;
@@ -861,8 +867,19 @@ with nothing left to re-arm it. So the refresh waits, and the dispatch that give
 arms it after the give-back, behind the given-back pass.
 
 A submit or load that supersedes another takes over its record. Whichever ends as the current pass
-settles the record, so it is given back at most once. A field no longer engaged (it left the
-page) is owed nothing.
+settles the record, so it is given back at most once.
+
+A field that has left the page and is no longer engaged is owed nothing. A field-set move drops
+it from a record open at that move, so a field that leaves while the record is open is not given
+back even if it returns before the end.
+
+That prune reaches no field that left before the record opened, or after the end detached it.
+Such a field, back on the page and no longer engaged, is given back. One that left before the
+record opened came into it with the scope of the live pass the submit or load superseded: a field
+of that pass's own, or one it lit for a superseded refresh.
+
+A field `Forget` named is given back unless it has left the page. The verdict skips it, and the
+pass is what answers the other engaged fields for the value the page changed.
 
 Every other change already has its answer: its live pass where that runs the submit profile, the
 probe an edit or its window started beside a narrowed one, a check or refresh it armed, or a landing
@@ -1045,6 +1062,9 @@ server apply is also a disclosure event: each issue it lands unions its field in
 ledger. Only a successful submit resets them, errors un-revealing wholesale and the advisory
 ledger re-freezing to the fresh sites.
 
+Only `Forget` takes a single field out, of both ledgers at once
+([what `Forget` clears](#what-forget-clears)).
+
 A refresh touches neither ledger. Its fresh answer is read through the standing ledgers, which is
 why a fixed field clears (its rule stopped producing the issue) and a field revealed by nothing
 stays quiet until a submit or a server apply reveals it.
@@ -1057,6 +1077,9 @@ hold below. A field that has left the page (something registered it once and not
 now) leaves the engaged set and its verdict goes with it, unless `EngagedAndVisible` keeps it
 (below). A field nothing ever registered has not left, which is the native-interop bridge
 contract.
+
+A field `Forget` names leaves the engaged set the same way, its verdict with it, under either
+policy.
 
 A field a keep-registered registration retains has not left either, which is what lets a
 virtualized row scroll out of view and keep its messages.
@@ -1080,7 +1103,8 @@ row: an open `LiveDebounce` window or an awaiting rule delays the pass, and a li
 notification starts none.
 
 A row deleted while already off the page moves no field set: it stays until a live pass answers it
-empty or a later move finds its path naming another row, or none.
+empty, a submit lands, a later move finds its path naming another row (or none), or `Forget` names
+it.
 
 The submit hold sits ahead of either policy, in `LiveViewOf`. While `HasSubmitted` is false and
 the registry holds the field, `LiveViewOf` answers `null`, so nothing from the field's live view
@@ -1290,6 +1314,80 @@ disarms it whatever stands. A clean answer that leaves the reply standing, such 
 re-check or a live pass, does not dissolve it while every standing server error fails the visible
 test.
 
+### What `Forget` clears
+
+The recipe for [emptying a field in code](recipes.md#i-want-to-empty-a-field-in-code) sends you
+here. `Forget` runs the path a field-changed notification runs (`HandleEdit`), with one difference.
+Where a committed change touches and engages its field, a forget takes each named field out of every
+record that shows something for it (`ForgetAnswers`).
+
+Those records are the touched set; the engaged set, with the field's live verdict
+(`LeaveLiveChannel`, the removal a departure shares); Blazor's modified flag
+(`EditContext.MarkAsUnmodified`); both reveal ledgers; the server store's errors and advisories;
+and the held-back set. When any of them held a named field, the store is rebuilt once, so the
+removals reach the page in one publish however many fields the call names.
+
+The call tests its argument for `null` first, then returns at once on a disposed engine. Past that
+line it would clear the modified flag on an `EditContext` that, under `FormidableValidator`, belongs
+to the page, and start a check, which a disposed engine refuses by throwing.
+
+It copies the fields into a set before anything is published. The call publishes its removals and
+then reads the fields again, for the window, the pass and the refresh it arms. So a `StateChanged`
+handler that rewrites the caller's array inside that publish does not change which fields those
+light. The set also makes a field named twice one field.
+
+An empty set returns too: the stamp stays, nothing publishes, and a mark taken before the call is
+still current.
+
+As an edit, the call moves the edit stamp once, before anything can start a pass. So a pass begun
+before it cannot claim to answer it, and a marked reply sent before it is dropped. Each field is
+noted with the coverage tracker (`NoteEdit`), so a held vouch served across the call does not vouch
+for it.
+
+The promise a committed change makes before its first publish (`_reAnswerArmsBeforeReturn`, from
+`ChangeArmsReAnswer`) is made before the removals publish, so another field's held valid class
+survives that publish.
+
+`HandleCommittedChange` then arms or starts what an edit does, on the same conditions: the live
+pass at once (with the probe beside a narrowed live profile under `TrackFormValidity`) or the
+`LiveDebounce` window; the refresh once `HasSubmitted` is true or a submit is in flight; and
+otherwise, under `TrackFormValidity` with a window that never closes, the validity check. A submit
+in flight checks again, as for any edit made while it runs.
+
+The named fields join those checks' scopes as a committed field does, so each lights the pending
+indicator while its check runs. The verdict that lands skips them, because they are no longer
+engaged. A field that held nothing still counts: the call is an edit whether or not it removed
+anything, and `ChangedFields` names only the fields whose view moved.
+
+The stored submit answer loses the named fields' entries as well, errors and advisories. No view
+shows them once the field is out of the ledgers, but the gate predicate counts a stored error
+whoever shows it, and one left in place would speak for the value the page has just replaced.
+
+The next check under the submit profile (by default the pass the call starts) files what the rules
+say of the value the field holds. Where no such check follows, the stored answer says nothing of
+the field until the next submit or load.
+
+The call leaves one record alone on purpose, though a reader might expect it to clear it. The gate
+latch stays as it was: a forget neither arms nor disarms it.
+
+`GateActive` is read again once the removals are made, and the store is rebuilt when its answer
+differs from the gate the store carries, whether or not any other record held a named field. So a
+gate that stood only for errors on named fields, the server's or the stored answer's, goes in the
+call's publish.
+
+An armed gate can show again afterwards. Once the stored answer holds an error for a forgotten field
+(a check under the submit profile found it failing), no revealed field and no live view shows that
+error, so the predicate holds while nothing else on the page explains the block.
+
+The registry is told of each named field (`NoteForgotten`), and a kit input registered for it drops
+a commit it holds for a blur under `InputUpdateMode.OnBlur`. Reported after the call, that commit
+would touch and engage the field for a value the page has replaced. A commit made after the call is
+held and reported as ever.
+
+Messages another validator wrote for the field stay in the `EditContext`, and on .NET 11 so does
+Blazor's own pending flag for it. The call raises no `NotifyFieldChanged`, so those validators do
+not check again.
+
 ### The message-store projection
 
 `RebuildStore` clears the `ValidationMessageStore` and re-adds,
@@ -1298,11 +1396,14 @@ ledger-revealed client errors, server errors); then every engaged field's live e
 message the submit view is not already showing for that field. Advisories never enter the store,
 so a native `ValidationMessage` sees errors only.
 
-The rebuild runs at every round that moves what the store projects: a pass's verdict apply, a
-server apply, a fault report, a departure that dropped a filed verdict, a field-set change that
-turns the gate on or off through a revealed field's or a server error's visibility, a field-set
-change that took down a gate the store still carries ([the gate latch](#the-gate-latch)), and
-under `EngagedAndVisible` a field-set change with filed verdicts standing.
+The rebuild runs at every round that moves what the store projects. Those rounds are a pass's
+verdict apply, a server apply, a fault report, a `Forget` call that removed anything or moved the
+gate, and a departure that dropped a filed verdict.
+
+Three field-set changes count too: one that turns the gate on or off through a revealed field's or
+a server error's visibility, one that took down a gate the store still carries
+([the gate latch](#the-gate-latch)), and under `EngagedAndVisible` one with filed verdicts
+standing.
 
 A hold starting or stopping before `HasSubmitted`, on a field that is engaged, has an issue filed
 and has not departed, rebuilds nothing. It patches that field's entries alone and requests one
@@ -2192,6 +2293,10 @@ dictionaries as they land ([the pass kinds](#the-pass-kinds)), but only when the
 answer is newer than the server's (`SupersedesServerAnswer`). A server-only issue goes with the
 first landing that is, and one a client rule agrees with continues through the client's own answer.
 
+Between those landings, `Forget` removes the entries of the fields it names from both dictionaries
+at once and leaves the rest of the reply standing. The call moves the edit stamp, so the refresh it
+arms after an apply replaces the rest ([what `Forget` clears](#what-forget-clears)).
+
 Newer is decided by what each answer knew, not by which the scheduler finished last. An apply
 records three readings beside its swap: the version, the edit stamp and the departure count. A
 landing compares the readings it took at begin against them.
@@ -2219,7 +2324,7 @@ it, can erase it. Supersession never cancels a pass here: each still lands its o
 ends as usual.
 
 An unmarked apply cannot see when the page sent the request. A reply to a request sent before an
-edit, arriving after it, stands until the next edit, departure, submit or load.
+edit or a forget, arriving after it, stands until the next edit, forget, departure, submit or load.
 
 A marked apply can. `MarkServerRequest` returns a `ServerRequestMark` holding a token that stands
 for the engine, the edit stamp and the verdict store's generation, read as the page sends. The
@@ -2236,7 +2341,7 @@ questions. The mark asks whether the reply was computed for the form as it stand
 request sent before fields arrived was not. The refresh rule asks whether a re-check knows more than
 a reply already applied.
 
-An edit and a load move the edit stamp, and every rendered-field-set move advances the
+An edit, a forget and a load move the edit stamp, and every rendered-field-set move advances the
 generation, so the mark needs no state of its own. The edit
 stamp moves when the form hears of an edit, so a value an input holds until a blur counts at the
 blur.

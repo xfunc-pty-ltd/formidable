@@ -235,6 +235,7 @@ A server reply is the answer your page hands to `ApplyServerIssues`. Its message
 until something newer replaces them: the whole-form re-check after a later edit or after a field
 leaves the form, the next submit, or a load of values. A live check for one field does not, and
 nor does the re-check after a field joins the form with no edit behind it and no field leaving.
+`Forget` takes them off the fields it names at once.
 
 Set `LiveDebounce` wider than `RefreshDebounce` and the re-check lands before the live check, at no
 extra cost. What the submit showed then updates a beat before the field's own message; the
@@ -280,6 +281,9 @@ visible: submit, then type, and one "checking" cycle runs, not two. The exceptio
   narrowed, and after a load you edited during where `RefreshDebounce` never passes
   (`Timeout.InfiniteTimeSpan`). A memo answers each repeat
   ([next question](#why-did-the-same-value-get-checked-twice-and-how-do-i-stop-it)).
+- A page that calls `Forget` from a control's change handler makes that change two edits, its own
+  call and the control's report. With `LiveDebounce` unset each starts a check, so an async rule can
+  start twice for that one change; a `LiveDebounce` window takes both edits into one check.
 
 Why: [how the engine works: how answers are reused](how-the-engine-works.md#the-verdict-store).
 
@@ -312,6 +316,9 @@ check for a second field's change starts before the first field's answer lands, 
 answers both fields. "Checking" then stays on both until an answer for both lands. `Username` and
 `DisplayName` in [the example above](#how-do-i-write-an-async-rule) each show their own "checking",
 and neither lights the other.
+
+A field your page names in `Forget` shows it too, though nobody typed in it, while the check that
+call starts runs ([emptying a field in code](recipes.md#i-want-to-empty-a-field-in-code)).
 
 The whole-form re-check shows "checking" on a field whose change is still waiting out `LiveDebounce`
 (the wait the form can put between an edit and its check). After a submit, it also shows it on each

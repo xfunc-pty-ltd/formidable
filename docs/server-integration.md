@@ -23,7 +23,7 @@ flowchart TD
     GUARD -- "no" --> KEEP["The last verdict stays on screen, and the page says so in its own words"]
     GUARD -- "yes" --> APPLY["ApplyServerIssues: each issue lands on its field at its severity, and the reply counts as a submit"]
     APPLY --> SHOW["Errors mark the field invalid; warnings and infos block nothing"]
-    SHOW --> CLEAR["It stands until the whole-form re-check after your next edit or after a field leaves the form, the next submit, or a load of values replaces it"]
+    SHOW --> CLEAR["It stands until the whole-form re-check after your next edit or after a field leaves the form, the next submit, or a load of values replaces it; Forget takes it off the fields it names at once"]
 ```
 
 The questions below take that picture one step at a time, from the reply on the form to the
@@ -78,10 +78,11 @@ the edit did to the value. The re-check runs the form's own validator and does n
 back to the endpoint that raised the error, so the error clearing does not mean that server accepts
 the new value.
 
-The server's verdict stands until one of three checks of the whole form replaces it:
+The server's verdict stands until a later reply replaces it, or one of three checks of the whole
+form does:
 
-- the whole-form re-check that follows your next committed edit (a change the form has heard of),
-  or a field leaving the form;
+- the whole-form re-check, which follows your next committed edit (a change the form has heard
+  of), a `Forget` call, or a field leaving the form;
 - the next submit;
 - a page saying what its freshly loaded values have earned.
 
@@ -90,13 +91,24 @@ with carries on through the client's own answer, so a client rule failing on the
 its own message throughout.
 
 `RefreshDebounce` (300 ms by default) is how long the re-check waits after your edit.
-`Timeout.InfiniteTimeSpan` turns the re-check off, after an edit and after a field leaving the form
-alike, so the server's answer then stands until the next submit or load of values. Live checks still
-run, and leave it standing.
+`Timeout.InfiniteTimeSpan` turns the re-check off, after an edit, a `Forget` call and a field
+leaving the form alike. The server's answer then stands until the next submit or load of values,
+except where a later reply, a `Forget` call or a reset takes it away first. Live checks still run,
+and leave it standing.
 
-The whole-form re-check replaces the reply only when an edit, or a field leaving the form, came
-after the reply arrived. Two checks leave the reply standing because they know nothing the reply
-does not: a re-check already waiting out `RefreshDebounce` when the reply lands, and any check
+`Forget` does not wait for any re-check. A page calls it after emptying a field in code
+([the recipe](recipes.md#i-want-to-empty-a-field-in-code)). The reply's messages for each field the
+call names go at once, its warnings and infos with its errors.
+
+The reply's messages on the other fields stay until the whole-form re-check, which the call starts
+just as your own edit would. That re-check runs after the `RefreshDebounce` wait (300 ms by default)
+and replaces the reply, so a message only the server raised on another field goes then. With the
+re-check turned off, those messages stay until the next submit, a load of values, a later reply the
+form applies, a `Forget` naming their fields, or a reset.
+
+The whole-form re-check replaces the reply only when an edit, a `Forget` call or a field leaving the
+form came after the reply arrived. Two checks leave the reply standing because they know nothing the
+reply does not: a re-check already waiting out `RefreshDebounce` when the reply lands, and any check
 already running.
 
 A field joining the form leaves the reply standing too, when no value was edited and no other field
@@ -107,12 +119,14 @@ section with another removes fields. The re-check after either replaces the repl
 
 The form cannot see when your page sent the request unless the page marks it as it leaves, with
 `MarkServerRequest()` ([the next section](#how-do-i-stop-a-late-reply-showing-over-newer-values)).
-With the mark, the form drops a reply if, after the mark, it heard of a change, the page loaded
-values, a component that renders a field arrived or left, or the form was reset.
+With the mark, the form drops a reply if, after the mark, it heard of a change, the page called
+`Forget` for a field, the page loaded values, a component that renders a field arrived or left, or
+the form was reset.
 
 Without that mark, a reply stands until the next change, submit or load of values, even if the
 visitor edited the field while it was on its way. An older save's reply arriving late stands in
-place of a newer one, too.
+place of a newer one, too. An unmarked reply sent before your page called `Forget` lands as well,
+on the forgotten field as on any other.
 
 Each apply replaces what the last one applied rather than piling onto it. The server's issues are
 kept apart from the client's own answer. Applying a reply swaps the server's set outright and
@@ -134,8 +148,8 @@ var response = await Http.PostAsJsonAsync(_endpoint, _order);
 <!-- Excerpt from `samples/Formidable.Sample/Pages/ServerRoundTrip.razor.cs` -->
 
 The marked `ApplyServerIssues` overloads take the mark back with the reply. The form drops the reply
-if, since the mark, the visitor changed a value, the page loaded values, a component that renders a
-field arrived or left, or the form was reset. Any change counts, not only one to a field the reply
+if, since the mark, the visitor changed a value, the page called `Forget` for a field, the page
+loaded values, a component that renders a field arrived or left, or the form was reset. Any change counts, not only one to a field the reply
 names, and a second component arriving for a field already on screen counts too.
 
 A change counts once the form hears of it. An input that holds a change until focus leaves tells
@@ -242,7 +256,7 @@ keeps the summary truthful for fields the edit never named. A field that was wai
 An apply is also a disclosure event for the fields it shows: a client error the form has already
 found for those fields surfaces alongside the server's, and those fields go under the same watch a
 blocked submit puts its fields under: their answer keeps showing, rendered or not, until a submit
-passes or the form is reset
+passes, the form is reset or the page calls `Forget` for the field
 ([Disclosure](disclosure.md#why-is-it-still-showing-and-when-does-it-clear)).
 
 The form's last check of every field can be older than the visitor's latest change. A field the

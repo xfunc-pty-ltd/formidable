@@ -435,14 +435,13 @@ still. Four habits cover it:
   event can aim that event at the old handler, which fails the test with
   `UnknownEventHandlerIdException`. Inside `InvokeAsync`, a render from anything else waits until
   the lambda returns or awaits.
-- **Engine calls that raise `StateChanged` go inside `InvokeAsync` too.** The rule covers any call
-  that can raise it. Among them: `Engine.MarkTouched(...)`, `Engine.ApplyServerIssues(...)`,
-  `EditContext.NotifyFieldChanged(...)`, the form's `MarkServerRequest()` (before it marks, it
-  catches up with any field that has started or stopped rendering), and the `FormidableFieldContext`
-  helpers that reach them
-  (`NotifyChanged()`, `MarkTouched()`, `AddItem`, `RemoveItem`, `Edit` and `TryEdit`). The engine
-  raises `StateChanged` on the renderer's dispatcher, so a call from the test thread throws Blazor's
-  dispatcher error.
+- **Engine calls that raise `StateChanged` go inside `InvokeAsync` too.** Any call that can raise
+  it counts, among them `Engine.MarkTouched(...)`, `Engine.ApplyServerIssues(...)`,
+  `Engine.Forget(...)`, `EditContext.NotifyFieldChanged(...)`, the form's `MarkServerRequest()`
+  (before it marks, it catches up with any field that has started or stopped rendering), and the
+  `FormidableFieldContext` helpers that reach them (`NotifyChanged()`, `MarkTouched()`, `AddItem`,
+  `RemoveItem`, `Edit` and `TryEdit`). The engine raises `StateChanged` on the renderer's
+  dispatcher, so a call from the test thread throws Blazor's dispatcher error.
 
 Pinning a *pending* state needs one more thing, because "checking…" is by definition gone by the
 time the rule answers. Hold the rule open with a `TaskCompletionSource` the test controls: assert

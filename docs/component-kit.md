@@ -114,6 +114,7 @@ The members a page calls:
 | `FocusFirstErrorAsync()` | [Makes the first-error move on demand](#asking-for-the-first-error-move), and answers whether an element took focus. |
 | `ResetAsync(TModel?)` | [Returns the form to pristine](#returning-the-form-to-pristine), over the bound model or a new one. |
 | `DiscloseLoadedValuesAsync(CancellationToken)` | [Says what the loaded values have earned](#saying-what-loaded-values-have-earned). |
+| `Forget(...)` | Says the page changed these fields' values in code. Each named field then shows none of Formidable's messages and reads as never filled in, though it can show "checking" while the check the call starts runs. One call counts as one change, however many fields it names. The call changes no value, and a message that a validator other than Formidable (a `DataAnnotationsValidator`, say) wrote for the field stays. The engine's [`Forget`](engine-reference.md#iformidableengine) has the whole contract, and [I want to empty a field in code](recipes.md#i-want-to-empty-a-field-in-code) the pattern. |
 | `ApplyServerIssues(...)` | Applies a server verdict — a sequence of issues, or a deserialized `FormidableValidationProblem`. Focuses the page's first error where the payload carries one, under `FocusFirstErrorOnInvalidSubmit` — [Server integration](server-integration.md#why-did-focus-move-when-i-applied-the-reply) has the round trip. Given the mark `MarkServerRequest()` took, it first catches up with any field that has started or stopped rendering, as marking does, then drops a reply the form has moved on from since the mark ([what counts](server-integration.md#how-do-i-stop-a-late-reply-showing-over-newer-values)), moves no focus for it, and returns `false`. |
 | `MarkServerRequest()` | Marks the form as a request leaves, for a marked `ApplyServerIssues` to check its reply against. Before marking, it catches up with any field that has started or stopped rendering, so a row change that has rendered comes before the mark. Catching up can rebuild the form's messages, so the call can raise `OnValidationStateChanged` and `StateChanged` ([How do I stop a late reply showing over newer values?](server-integration.md#how-do-i-stop-a-late-reply-showing-over-newer-values)). |
 | `IsCurrent(ServerRequestMark)` | Answers whether the form still stands where the mark found it, by the rule a marked `ApplyServerIssues` drops a reply by, so a page can tell whether the form has moved since a request the server accepted left. A field that has started or stopped rendering counts as soon as it has rendered, but the call catches up with nothing and raises neither `OnValidationStateChanged` nor `StateChanged`. The default mark is never current ([what counts](server-integration.md#how-do-i-stop-a-late-reply-showing-over-newer-values)). |
@@ -133,7 +134,7 @@ A server reply that arrives after the form is disposed is dropped, so its handle
 that the form is still there; a marked apply and `IsCurrent(...)` return `false`, and
 `MarkServerRequest()` returns the default mark.
 
-`ApplyServerIssues` checks its argument before anything else, so a `null` reply throws
+`ApplyServerIssues` and `Forget` check their argument before anything else, so a `null` throws
 `ArgumentNullException` before the first render and after disposal alike.
 
 **A throw from your `OnValidationStateChanged`, `Engine.StateChanged` or `Engine.ValidationFaulted`
@@ -1132,6 +1133,7 @@ The members a page calls:
 | `MarkServerRequest()` | Marks the form as a request leaves, for a marked `ApplyServerIssues` to check its reply against. Before marking, it catches up with any field that has started or stopped rendering, as `NotifyFieldSetChanged()` does. A new `EditContext` handed to the `EditForm` after the mark drops the reply, as a reset does ([How do I stop a late reply showing over newer values?](server-integration.md#how-do-i-stop-a-late-reply-showing-over-newer-values)). |
 | `IsCurrent(ServerRequestMark)` | Answers whether the form still stands where the mark found it, by the rule a marked `ApplyServerIssues` drops a reply by. A field that has started or stopped rendering counts as soon as it has rendered, but the call catches up with nothing and raises neither `OnValidationStateChanged` nor `StateChanged`. A new `EditContext` handed to the `EditForm` after the mark makes it answer `false`, as a reset does. The default mark is never current ([what counts](server-integration.md#how-do-i-stop-a-late-reply-showing-over-newer-values)). |
 | `DiscloseLoadedValuesAsync(CancellationToken)` | [Says what the loaded values have earned](#saying-what-loaded-values-have-earned), that contract whole. |
+| `Forget(...)` | Says the page changed these fields' values in code, as `FormidableForm`'s does. A message that a validator other than Formidable wrote to your `EditContext` for the field stays ([`Forget` on the engine](engine-reference.md#iformidableengine)). |
 | `NotifyFieldSetChanged()` | Reconciles the rendered field set now. Ordinary use never calls it: the component notices a field arriving or leaving on its own, shortly after the render that moved it, so removing a row prunes its live issues and [re-checks the whole form](collections-and-row-identity.md#what-happens-when-a-row-leaves-or-the-list-reorders) unasked ([`/attach`](../samples/Formidable.Sample/Pages/AttachMode.razor) removes a line with `List.Remove` and nothing more). |
 | `Engine` | The engine as the non-generic [`IFormidableEngine`](engine-reference.md#iformidableengine). |
 
@@ -1146,7 +1148,7 @@ blocked outcome carrying nothing, `FocusFirstErrorAsync()` answers `false`, and 
 arrives after the component is disposed is dropped (a marked apply returns `false`).
 `MarkServerRequest()` returns the default mark, and `IsCurrent(...)` answers `false`.
 
-`ApplyServerIssues` checks its argument before anything else, so a `null` reply throws
+`ApplyServerIssues` and `Forget` check their argument before anything else, so a `null` throws
 `ArgumentNullException` before binding and after disposal alike.
 
 A throw from your own `OnValidationStateChanged` or `Engine.StateChanged` handler follows the rule

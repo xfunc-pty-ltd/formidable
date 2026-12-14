@@ -616,6 +616,110 @@ Sample:
 
 - [`/draft-load`](../samples/Formidable.Sample/Pages/DraftLoad.razor)
 
+### I want to empty a field in code
+
+**Set:** nothing in `FormidableOptions`. Call `Forget` from the code that empties the field.
+
+Emptying a field in code can make its required message appear. The `/disclosure` sample page has the
+case: a suburb belongs to one city, so the page empties the suburb whenever the visitor picks
+another city.
+
+Say the visitor has picked a suburb, then picks a new city. If the page only emptied the suburb, the
+change of city would start a check (one run of the form's rules) that finds the suburb empty and
+shows "Choose a suburb", because the form shows what each check finds for a field the visitor has
+changed, or one a submit has shown a message on.
+
+The page captures its form with `@ref`, and City's select runs a handler after each change:
+
+```razor
+<FormidableForm @ref="_stayForm" Model="_stay" OnValidSubmit="HandleStayValid" OnInvalidSubmit="ClearStayStatus">
+    <div class="field">
+        <label for="@CityId">City <FormidableRequiredIndicator For="() => _stay.City" /></label>
+        <FormidableInputSelect @bind-Value="_stay.City" @bind-Value:after="ForgetSuburb">
+```
+
+<!-- Excerpt from `samples/Formidable.Sample/Pages/Disclosure.razor` -->
+
+```csharp
+private void ForgetSuburb()
+{
+    _stay.Suburb = string.Empty;
+    _stayForm!.Forget(FieldIdentifier.Create(() => _stay.Suburb));
+}
+```
+
+<!-- Excerpt from `samples/Formidable.Sample/Pages/Disclosure.razor.cs` -->
+
+The handler empties the suburb first, because `Forget` never changes a value. Then it calls `Forget`
+on the form, so the form stops showing the suburb's messages and state class. A page built on its
+own `EditForm` calls it on its `FormidableValidator` instead, or on that component's `Engine`, read
+at the call.
+
+After the call, the suburb shows no message and no state class (the CSS class your stylesheet
+colours), as if nobody had picked one. It stays that way until a change to it is committed (the
+visitor picks a suburb, or your code calls `NotifyChanged()` for it) or a submit checks it. A
+submit that finds the suburb empty is blocked and shows its message.
+
+A server reply that names the suburb can also show a message on it. So can a load of saved values
+(`DiscloseLoadedValuesAsync`), once the suburb holds a value.
+
+To empty several fields, name them all in one call:
+
+```csharp
+_address.Suburb = string.Empty;
+_address.Postcode = string.Empty;
+_form!.Forget(
+    FieldIdentifier.Create(() => _address.Suburb),
+    FieldIdentifier.Create(() => _address.Postcode));
+```
+
+One call counts as one change to the form, however many fields it names. Separate calls are separate
+changes: without a `LiveDebounce` window each starts a check of its own, and with one, calls inside
+the same window share its check.
+
+With the defaults, the call's check also clears a message on another field that depended on the
+emptied value. With `TrackFormValidity` on, `IsFormValid` follows the emptied value too.
+
+Which call fits depends on what your code did:
+
+| Your code | What to call |
+|---|---|
+| Replaces a row or a nested object with a new one, in markup keyed by that object (`@key`) | Nothing: the new object's fields are new to the form |
+| Empties some fields of an object and keeps its other answers | `Forget` for those fields |
+| Sets a value the form should judge as if the visitor had entered it | `NotifyChanged()` on the field's `FormidableFieldContext`, or `EditContext.NotifyFieldChanged(...)` |
+
+Some things can still show after the call. On a form with async rules, the forgotten field can show
+"checking" while the call's check runs. A message that a validator other than Formidable wrote for
+the field (a `DataAnnotationsValidator`, say) stays.
+
+And the form's own message ("The form cannot be submitted because information that is not
+currently displayed is invalid.") can appear again after a blocked submit or a server reply that
+could show none of its errors
+([why](disclosure.md#why-is-the-submit-blocked-with-no-message-in-sight)).
+
+Call `Forget` for fields other than the one whose change is being handled. A kit input reports its
+own change after its handler returns, and that report is a committed change, which engages the
+field again. A `StateChanged` handler that forgets the field whose change it is reacting to can be
+undone the same way.
+
+The one exception: an input set to `InputUpdateMode.OnBlur` holds its report for the blur, so a
+`Forget` made from its own handler drops that report.
+
+Called from a control's change handler, `Forget` adds a second change to the visitor's own. With
+`LiveDebounce` unset, each change starts a check at once and the second replaces the first, so an
+async rule can start twice. With a `LiveDebounce` window, both changes share one check.
+
+**Read more:**
+
+- [When a message a submit showed clears](disclosure.md#why-is-it-still-showing-and-when-does-it-clear)
+- [What `Forget` does to a server reply](server-integration.md#what-happens-to-a-server-error-when-i-edit-the-field)
+- [`Forget` on the engine](engine-reference.md#iformidableengine)
+- [What the engine clears for `Forget`](how-the-engine-works.md#what-forget-clears)
+
+Sample:
+
+- [`/disclosure`](../samples/Formidable.Sample/Pages/Disclosure.razor) (*A field the page empties*)
+
 ### I want to mark fields required when the rules cannot say so
 
 **Set:** `FormidableOptions.RequiredOverride`, returning a `FieldRequirement` for the fields you are
@@ -700,10 +804,10 @@ finds the field rendered, and `FormidableOptions.SuppressedIssueDiagnostic` repo
 back. When every failing field is hidden, the form blocks anyway and explains itself with one
 model-level message rather than failing silently.
 
-A field whose error a submit or server reply has already shown does not wait for a submit that finds
-it rendered. Hidden, it keeps its errors in the summary, and a later submit lists them there again. If that submit finds every
-failing field hidden, the model-level message shows beside them, since no field on screen explains
-the block.
+A field whose error a submit or server reply has already shown, and that your page has not named in
+`Forget` since, does not wait for a submit that finds it rendered. Hidden, it keeps its errors in
+the summary, and a later submit lists them there again. If that submit finds every failing field
+hidden, the model-level message shows beside them, since no field on screen explains the block.
 
 **Reach past what is rendered with `DisclosureOverride`:** it answers for an issue whose field
 nothing renders, and at submit `true` reveals that field while `false` withholds the issue's own

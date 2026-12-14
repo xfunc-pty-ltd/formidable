@@ -250,9 +250,9 @@ commentary in different places renders a summary per band instead, with
 
 ## How long does a warning stay on screen?
 
-Until the rule stops failing or the form is reset. It comes back if the rule fails again: on the
-live channel for a field the visitor has engaged, and on the submit channel for a field a submit or
-a server reply has shown.
+Until the rule stops failing, the form is reset, or your page calls `Forget` for the field. It comes
+back if the rule fails again: on the live channel for a field the visitor has engaged, and on the
+submit channel for a field a submit or a server reply has shown.
 
 On a field the visitor has committed a change to, a warning or an info appears on the field's own
 row at that edit, exactly as an error would. What waits for the next submit is a warning on a field
@@ -271,9 +271,9 @@ every field the visitor has *engaged*, and by default it evaluates the same rule
 
 On the submit channel, submit is the disclosure event for a warning or an info exactly as it is for
 an error. A submit names the currently-rendered fields carrying a visible issue of any severity, and
-each one stays watched until the form passes or is reset. A later blocked submit adds fields to the
-watch and applying a server reply adds fields; short of a passing submit or a reset, nothing takes a
-field back out.
+each one stays watched until the form passes or is reset, or your page calls `Forget` for it. A
+later blocked submit adds fields to the watch and applying a server reply adds fields; short of a
+passing submit, a reset or a `Forget` naming it, nothing takes a field back out.
 
 After a submit, every edit re-checks the whole form after the `RefreshDebounce` wait (300 ms by
 default; see [Options](options.md#refreshdebounce)), and that re-check updates what the watched
