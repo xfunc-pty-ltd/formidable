@@ -56,11 +56,6 @@ public sealed class WorkoutLifecycles(SampleAppFixture app)
     // thing about a collection row that is the row's own.
     private const string LastSessionTitle = "Session 150:";
 
-    // Every state class an input can wear — the four exclusive tiers plus the appended pending
-    // marker — so an assertion can forbid all of them at once: a field that carries any one of
-    // these has been painted, and "painted nothing" is the property the tab-through pins.
-    private static readonly Regex AnyStateClass = new(@"\bformidable-(invalid|warning|info|valid|pending)\b");
-
     // The appended marker on its own, for riding a pass through appear-and-drain: an assertion
     // that must read a pass's landing rather than the DOM as it stood before the pass waits
     // this class out on a field the pass covers.

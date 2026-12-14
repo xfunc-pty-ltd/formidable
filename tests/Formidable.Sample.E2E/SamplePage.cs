@@ -63,6 +63,13 @@ internal static class SamplePage
     public static Regex StateClass(string state) =>
         new(@"(^|\s)" + Regex.Escape("formidable-" + state) + @"(\s|$)");
 
+    /// <summary>Any one of the five state classes (the four exclusive tiers and the appended
+    /// pending marker), each matched as a whole name as <see cref="StateClass"/> matches one. A
+    /// field that carries any of them has been painted, so one negated assertion says a field
+    /// has been painted nothing.</summary>
+    public static readonly Regex AnyStateClass =
+        new(@"(^|\s)formidable-(valid|invalid|warning|info|pending)(\s|$)");
+
     /// <summary>The stylesheet links of the two UI libraries the sample fits. Each belongs to its
     /// own page, so every other page has none.</summary>
     public static ILocator LibraryStylesheets(IPage page) =>

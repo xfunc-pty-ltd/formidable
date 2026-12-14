@@ -17,8 +17,6 @@ public sealed class DraftLoadJourney(SampleAppFixture app)
 {
     private static readonly Regex Valid = StateClass("valid");
     private static readonly Regex Invalid = StateClass("invalid");
-    private static readonly Regex AnyStateClass =
-        new(@"\bformidable-(valid|invalid|warning|info)\b");
 
     [E2EFact]
     public async Task A_loaded_draft_speaks_for_what_it_holds_and_stays_quiet_about_what_it_does_not()
