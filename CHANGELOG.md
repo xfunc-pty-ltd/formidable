@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [3.4.0] - 2026-12-14
+
+### Added
+
+- *(blazor)* Add Forget for fields the app emptied in code ([83545ec](https://github.com/xfunc-pty-ltd/formidable/commit/83545ecb2f0f46d9fb5c624b4a6f2759e1cfe35b))
+- *(sample)* Forget a dependent answer when its parent changes ([3a7a14e](https://github.com/xfunc-pty-ltd/formidable/commit/3a7a14e24a123e48819e4d2d52480c696916fab0))
+
+### Fixed
+
+- *(deps)* Raise the net10.0 Blazor floor to 10.0.16 ([df0a432](https://github.com/xfunc-pty-ltd/formidable/commit/df0a4322e6ac6fe65721a4d3f1ba418f73b4565f))
+
+### Documentation
+
+- Teach Forget for a field emptied in code ([450d565](https://github.com/xfunc-pty-ltd/formidable/commit/450d565f53791359422933bdc04ffec234f6c80e))
+
 ## [3.3.0] - 2026-11-18
 
 ### Added
@@ -396,6 +411,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Trimming happens at publish, and the defaults come first-class ([bb84eb5](https://github.com/xfunc-pty-ltd/formidable/commit/bb84eb5b3c9c514fbdbdadd32dee43d27cad21b2))
 - Retire the publish-day markers ([6255237](https://github.com/xfunc-pty-ltd/formidable/commit/62552376cd6712bc79a8cbe41fdae72fbcd05d11))
 
+[3.4.0]: https://github.com/xfunc-pty-ltd/formidable/releases/tag/v3.4.0
 [3.3.0]: https://github.com/xfunc-pty-ltd/formidable/releases/tag/v3.3.0
 [3.2.1]: https://github.com/xfunc-pty-ltd/formidable/releases/tag/v3.2.1
 [3.2.0]: https://github.com/xfunc-pty-ltd/formidable/releases/tag/v3.2.0
