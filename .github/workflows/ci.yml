@@ -60,14 +60,21 @@ jobs:
   # directly, so none of them is such a consumer. This job packs the three packages and
   # restores them into new consumers, a Blazor WebAssembly app and a class library for each
   # framework. On net10.0 the app pins Microsoft.AspNetCore.Components.Web at its declared
-  # floor, 10.0.0, and the class library also pins
-  # Microsoft.Extensions.DependencyInjection.Abstractions there. On net11.0 the app pins
-  # Components.Web at 11.0.0, the floor of the net11.0 asset. A library floor raised above any
-  # of these then fails the restore with a downgrade error naming the Formidable package it
-  # came through. The net11.0 class library guards no floor, because neither
-  # Formidable.AspNetCore's net11.0 asset nor the core asset under it declares one. It checks
-  # that those assets restore and build clean with warnings as errors. Both net11.0 consumers
-  # also fail unless the restore chose the net11.0 asset of each Formidable package they take.
+  # floor, 10.0.16, and the class library pins
+  # Microsoft.Extensions.DependencyInjection.Abstractions at core's floor, 10.0.0. On net11.0
+  # the app pins Components.Web at 11.0.0, the floor of the net11.0 asset. A library floor
+  # raised above any of these then fails the restore with a downgrade error naming the
+  # Formidable package it came through. The net11.0 class library guards no floor, because
+  # neither Formidable.AspNetCore's net11.0 asset nor the core asset under it declares one. It
+  # checks that those assets restore and build clean with warnings as errors. Both net11.0
+  # consumers also fail unless the restore chose the net11.0 asset of each Formidable package
+  # they take. Each floor is the lowest patch with no known advisory against it or the packages
+  # it brings in. So the two apps restore with the audit on: an advisory against
+  # Formidable.Blazor's floor on either framework, or a package it brings in, fails the job. The
+  # audit reads each app's whole graph, so an advisory against a package that only the
+  # template's own packages bring in fails the job too. The way out then is to turn the audit
+  # off for that step and give the reason there. The net11.0 class library restores with the
+  # audit on as well; the net10.0 one restores with it off, and its step says why.
   consumer-restore:
     runs-on: ubuntu-latest
     steps:
@@ -114,7 +121,7 @@ jobs:
           FORMIDABLE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           # The consumers live under /tmp/net10, where the global.json written above selects the
-          # 10 SDK. The framework is named as a second guard: the 10.0.0 pins below need a
+          # 10 SDK. The framework is named as a second guard: the 10.0.16 pins below need a
           # net10.0 consumer, and a template that does not offer net10.0 fails here rather than
           # quietly targeting another framework.
           dotnet new blazorwasm -o consumer-app --empty --framework net10.0
@@ -123,21 +130,19 @@ jobs:
           dotnet nuget add source /tmp/formidable-feed -n formidable-local --configfile nuget.config
           # The template references its WebAssembly packages at the patch the SDK ships, and
           # Microsoft.AspNetCore.Components.WebAssembly raises Microsoft.AspNetCore.Components.Web
-          # to that patch. Pinning it at 10.0.0 leaves Formidable's declared floor as the one
+          # to that patch. Pinning it at 10.0.16 leaves Formidable's declared floor as the one
           # under test, so a downgrade error here comes from Formidable and not from the
           # template. The DevServer package declares no dependencies and is pinned as well, only
           # to keep the template's two WebAssembly packages on one version. Each add only writes its
           # reference, here and in the steps below: the restore after the adds reads the finished
           # graph once.
-          dotnet add package Microsoft.AspNetCore.Components.WebAssembly --version 10.0.0 --no-restore
-          dotnet add package Microsoft.AspNetCore.Components.WebAssembly.DevServer --version 10.0.0 --no-restore
-          dotnet add package Microsoft.AspNetCore.Components.Web --version 10.0.0 --no-restore
+          dotnet add package Microsoft.AspNetCore.Components.WebAssembly --version 10.0.16 --no-restore
+          dotnet add package Microsoft.AspNetCore.Components.WebAssembly.DevServer --version 10.0.16 --no-restore
+          dotnet add package Microsoft.AspNetCore.Components.Web --version 10.0.16 --no-restore
           dotnet add package Formidable.Blazor --version "$FORMIDABLE_VERSION" --no-restore
-          # Audit is off: an advisory against a package pinned at exactly 10.0.0 would turn the
-          # run red for a reason that has nothing to do with the floors.
-          dotnet restore -p:TreatWarningsAsErrors=true -p:NuGetAudit=false
+          dotnet restore -p:TreatWarningsAsErrors=true
           dotnet build -c Release --no-restore -p:TreatWarningsAsErrors=true
-      - name: Restore a net10.0 Razor class library pinned at both floors
+      - name: Restore a net10.0 Razor class library pinned at the DI Abstractions floor
         working-directory: /tmp/net10
         env:
           FORMIDABLE_VERSION: ${{ steps.version.outputs.version }}
@@ -147,16 +152,21 @@ jobs:
           cd consumer-lib
           dotnet new nugetconfig
           dotnet nuget add source /tmp/formidable-feed -n formidable-local --configfile nuget.config
-          # The template's own Microsoft.AspNetCore.Components.Web reference is pinned at 10.0.0
-          # for the same reason: at the patch the SDK ships, it raises
-          # Microsoft.Extensions.DependencyInjection.Abstractions to that patch. No
+          # The template's own Microsoft.AspNetCore.Components.Web reference is pinned at 10.0.0.
+          # Left at the patch the SDK ships, it would raise
+          # Microsoft.Extensions.DependencyInjection.Abstractions to that patch, and the DI
+          # Abstractions pin below would then fail with a downgrade error that comes from the
+          # template, not from Formidable. Formidable.Blazor's higher floor does not reach this
+          # library, which takes Formidable.AspNetCore and not Formidable.Blazor. No
           # FrameworkReference to Microsoft.AspNetCore.App is added. Formidable.AspNetCore's
           # package carries one, and declaring it again beside package references that the
           # shared framework already contains fails restore with NU1510.
           dotnet add package Microsoft.AspNetCore.Components.Web --version 10.0.0 --no-restore
           dotnet add package Microsoft.Extensions.DependencyInjection.Abstractions --version 10.0.0 --no-restore
           dotnet add package Formidable.AspNetCore --version "$FORMIDABLE_VERSION" --no-restore
-          # Audit is off for the same reason as in the step above.
+          # Audit is off: Components.Web 10.0.0 brings in a package with a known advisory, and
+          # that pin holds the template still rather than standing for a Formidable floor. The
+          # build job's own restore audits core's floor.
           dotnet restore -p:TreatWarningsAsErrors=true -p:NuGetAudit=false
           dotnet build -c Release --no-restore -p:TreatWarningsAsErrors=true
       - name: Restore a net11.0 Blazor WebAssembly app pinned at the Components.Web floor
@@ -177,8 +187,7 @@ jobs:
           dotnet add package Microsoft.AspNetCore.Components.Gateway --version 11.0.0 --no-restore
           dotnet add package Microsoft.AspNetCore.Components.Web --version 11.0.0 --no-restore
           dotnet add package Formidable.Blazor --version "$FORMIDABLE_VERSION" --no-restore
-          # Audit is off for the reason the net10.0 app step gives.
-          dotnet restore -p:TreatWarningsAsErrors=true -p:NuGetAudit=false
+          dotnet restore -p:TreatWarningsAsErrors=true
           dotnet build -c Release --no-restore -p:TreatWarningsAsErrors=true
           # A package with no lib/net11.0 folder falls back to its lib/net10.0 asset, and the
           # restore and build above still pass. So the restore's choice is read back: each
@@ -206,8 +215,7 @@ jobs:
           # with the patch the SDK ships.
           dotnet add package Microsoft.AspNetCore.Components.Web --version 11.0.0 --no-restore
           dotnet add package Formidable.AspNetCore --version "$FORMIDABLE_VERSION" --no-restore
-          # Audit is off for the reason the net10.0 app step gives.
-          dotnet restore -p:TreatWarningsAsErrors=true -p:NuGetAudit=false
+          dotnet restore -p:TreatWarningsAsErrors=true
           dotnet build -c Release --no-restore -p:TreatWarningsAsErrors=true
           # Read back for the reason the step above gives.
           for package in Formidable Formidable.AspNetCore; do

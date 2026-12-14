@@ -64,8 +64,11 @@ SDK's templates that install the packages as your own app would. They guard the 
 framework floor is the lowest version of a framework package (one Microsoft ships with .NET, such as
 `Microsoft.AspNetCore.Components.Web`) that a Formidable package accepts.
 
+Each floor sits at the lowest patch with no known security advisory against it or the packages it
+brings in. A floor rises only when an advisory covers it or a package it brings in.
+
 A Blazor WebAssembly app for each framework guards `Formidable.Blazor`'s floor on
-`Microsoft.AspNetCore.Components.Web` (10.0.0 and 11.0.0). A `net10.0` class library guards core's
+`Microsoft.AspNetCore.Components.Web` (10.0.16 and 11.0.0). A `net10.0` class library guards core's
 floor on `Microsoft.Extensions.DependencyInjection.Abstractions` (10.0.0). A `net11.0` class library
 guards no floor, since neither `Formidable.AspNetCore`'s `net11.0` build nor the core build under it
 declares one. It checks that this build restores and builds clean.

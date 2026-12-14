@@ -169,13 +169,20 @@ MudBlazor out.
 
 `consumer-restore` packs the three packages to a throwaway local feed and restores them into four
 new consumers: projects made from the SDK's templates that install the packages as an app would. A
-floor is the lowest version of a framework package that a Formidable package accepts. A consumer
-that pins the package at that version fails its restore with a downgrade error when a change raises
-the floor.
+floor is the lowest version of a framework package that a Formidable package accepts.
+
+A floor sits at the lowest patch with no known security advisory against it or the packages it
+brings in. A floor rises only when an advisory covers it or a package it brings in. A consumer
+that pins a framework package at its floor fails its restore with a downgrade error when a change
+raises that floor.
 
 The two Blazor WebAssembly apps, one for `net10.0` and one for `net11.0`, guard
-`Formidable.Blazor`'s floor on `Microsoft.AspNetCore.Components.Web`: 10.0.0 and 11.0.0. The
-`net10.0` Razor class library guards core's floor on
+`Formidable.Blazor`'s floor on `Microsoft.AspNetCore.Components.Web`: 10.0.16 and 11.0.0. They
+restore with NuGet's audit on, so an advisory against either floor or a package it brings in fails
+the job. The audit reads each app's whole graph, so an advisory against a package that only the
+template's own packages bring in fails it too.
+
+The `net10.0` Razor class library guards core's floor on
 `Microsoft.Extensions.DependencyInjection.Abstractions`, 10.0.0. The `net11.0` class library guards
 no floor, because neither `Formidable.AspNetCore`'s `net11.0` build nor the core build under it
 declares one. It checks that this build restores and builds clean with warnings as errors.

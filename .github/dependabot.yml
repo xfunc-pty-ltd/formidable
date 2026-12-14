@@ -24,15 +24,17 @@ updates:
       # The three library projects under src/ declare their versions as contract rather than as
       # a record of what happens to be current, so each is a decision to take by hand.
       #
-      # The two framework entries are floors: the lowest patch whose API the library actually
-      # uses, so a consumer on an earlier patch still restores. Raising either one re-creates
-      # the NU1605 that a Razor class library pulls a Blazor WebAssembly consumer into. The
-      # consumer-restore job in ci.yml is where that shows. Of the four consumers it restores
-      # the packed packages into, the two net10.0 ones between them pin both floored packages at
-      # 10.0.0, and the net11.0 app pins Components.Web at its net11.0 floor, 11.0.0. A raised
-      # floor fails that restore. No project under samples/ or tests/ is such a
-      # consumer. None references either floored package directly, and an ASP.NET Core host
-      # prunes the framework-provided references that make the conflict visible.
+      # The two framework entries are floors: the lowest patch with no known advisory against it
+      # or the packages it brings in, so a consumer on that patch or a later one restores. A
+      # floor rises only when an advisory covers it or a package it brings in. Raising either
+      # one re-creates the NU1605 that a Razor class library pulls a Blazor WebAssembly consumer
+      # into. The consumer-restore job in ci.yml is where that shows. Of the four consumers it
+      # restores the packed packages into, the net10.0 app pins Components.Web at its net10.0
+      # floor, 10.0.16, the net10.0 class library pins DI Abstractions at its floor, 10.0.0, and
+      # the net11.0 app pins Components.Web at its net11.0 floor, 11.0.0. A raised floor fails
+      # that restore. No project under samples/ or tests/ is such a consumer. None references
+      # either floored package directly, and an ASP.NET Core host prunes the framework-provided
+      # references that make the conflict visible.
       #
       # The FluentValidation entry is a range capped below the next major, because the
       # inspection seam reads FluentValidation's own rule objects. Crossing that cap is a
@@ -49,8 +51,8 @@ updates:
       # Formidable.Blazor compile against the floor itself until someone raises it by hand.
       # (Formidable's net11.0 build has no DI Abstractions floor. It compiles against the copy
       # the .NET 11 shared framework carries.)
-      # The sample app's own WebAssembly reference lifts its graph to a later patch, so the
-      # Pages demo runs on that patch rather than on the floor.
+      # When the sample app's own WebAssembly reference is on a later patch than the floor, it
+      # lifts the sample's graph to that patch, and the Pages demo runs on it.
       - dependency-name: "Microsoft.Extensions.DependencyInjection.Abstractions"
       - dependency-name: "Microsoft.AspNetCore.Components.Web"
       - dependency-name: "FluentValidation"
