@@ -90,6 +90,8 @@ public class RootDisposalTests : BunitContext
         Assert.Null(Record.Exception(() => validator.ApplyServerIssues(
             [new ValidationIssue(nameof(EngineOrder.Description), "late")])));
         Assert.Null(Record.Exception(() => validator.ApplyServerIssues(new FormidableValidationProblem())));
+        Assert.Null(Record.Exception(() => validator.Forget(
+            new FieldIdentifier(new EngineOrder(), nameof(EngineOrder.Description)))));
         Assert.Null(await Record.ExceptionAsync(() => validator.DiscloseLoadedValuesAsync()));
         Assert.Null(validator.Engine);
 
@@ -120,7 +122,9 @@ public class RootDisposalTests : BunitContext
     // Mutation: drop the disposed return from any one member, and that member's line fails: the
     // late submit throws ObjectDisposedException, the reset builds a new engine, the focus move
     // asks the focus service for a field, a reply lands in the disposed engine's store, and the
-    // load throws ObjectDisposedException.
+    // load throws ObjectDisposedException. A late Forget that reaches the disposed engine is
+    // ignored there, so its line holds either way; the form disposed before it ever built an
+    // engine is what fails, with the message for a call made before the first render.
     [Fact]
     public async Task A_FormidableForm_call_after_Dispose_does_nothing()
     {
@@ -150,6 +154,13 @@ public class RootDisposalTests : BunitContext
             message => message.StartsWith("late", StringComparison.Ordinal));
         await dispatcher.InvokeAsync(() => form.DiscloseLoadedValuesAsync());
         Assert.False(engine.GetFieldState(new FieldIdentifier(order, nameof(EngineOrder.Description))).IsTouched);
+        await dispatcher.InvokeAsync(() => form.Forget(new FieldIdentifier(order, nameof(EngineOrder.Description))));
+
+        // A form disposed before it ever built an engine drops the call too.
+        var neverBuilt = new FormidableForm<EngineOrder>();
+        neverBuilt.Dispose();
+        Assert.Null(Record.Exception(() => neverBuilt.Forget(
+            new FieldIdentifier(order, nameof(EngineOrder.Description)))));
 
         // The cascaded context's focus move is the form's own, so a late call through it too.
         Assert.False(await dispatcher.InvokeAsync(() => context!.FocusFirstErrorAsync()));

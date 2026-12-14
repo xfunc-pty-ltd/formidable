@@ -7,7 +7,7 @@ namespace Formidable.Blazor;
 /// </remarks>
 public enum LiveIssueDisclosure
 {
-    /// <summary>An engaged field's live messages show on every surface, rendered or not, until the field leaves the page, unless a component renders it with <c>WaitForSubmit</c>. The default.</summary>
+    /// <summary>An engaged field's live messages show on every surface, rendered or not, until the field leaves the page or <see cref="IFormidableEngine.Forget"/> names it, unless a component renders it with <c>WaitForSubmit</c>. The default.</summary>
     Engaged,
 
     /// <summary>An engaged field's live messages show only where the field is rendered or <see cref="FormidableOptions.DisclosureOverride"/> answers yes, on every surface alike.</summary>

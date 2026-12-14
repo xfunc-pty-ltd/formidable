@@ -8,6 +8,7 @@ public sealed class FieldRegistration : IDisposable
     private readonly FieldRegistry _registry;
     private readonly FieldIdentifier _field;
     private readonly bool _keepRegistered;
+    private readonly Action? _forgotten;
 
     // Mutable because a component's wait can change while it stays on the page. Dispose passes the
     // hold as it stands then, so the registration counts toward a retention's hold only if it held
@@ -15,12 +16,13 @@ public sealed class FieldRegistration : IDisposable
     private bool _holdsLiveMessages;
     private bool _disposed;
 
-    internal FieldRegistration(FieldRegistry registry, FieldIdentifier field, bool keepRegistered, bool holdsLiveMessages)
+    internal FieldRegistration(FieldRegistry registry, FieldIdentifier field, bool keepRegistered, bool holdsLiveMessages, Action? forgotten = null)
     {
         _registry = registry;
         _field = field;
         _keepRegistered = keepRegistered;
         _holdsLiveMessages = holdsLiveMessages;
+        _forgotten = forgotten;
     }
 
     /// <summary>Changes whether this registration holds its field's live messages; does nothing once disposed, or when the hold is already <paramref name="holdsLiveMessages"/>.</summary>
@@ -45,6 +47,6 @@ public sealed class FieldRegistration : IDisposable
         }
 
         _disposed = true;
-        _registry.Unregister(_field, _keepRegistered, _holdsLiveMessages);
+        _registry.Unregister(_field, _keepRegistered, _holdsLiveMessages, _forgotten);
     }
 }

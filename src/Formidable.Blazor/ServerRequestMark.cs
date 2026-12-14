@@ -22,7 +22,8 @@ public readonly struct ServerRequestMark
     // Whether this is the default mark, which marks nothing.
     internal bool IsDefault => Owner is null;
 
-    // The engine's edit stamp as the mark was taken; an edit or a load moves it.
+    // The engine's edit stamp as the mark was taken; an edit, a Forget call that names a field or
+    // a load moves it.
     internal int EditStamp { get; }
 
     // The verdict store's generation as the mark was taken; a rendered-field-set change moves it.

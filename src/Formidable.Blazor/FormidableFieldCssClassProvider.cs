@@ -17,7 +17,7 @@ internal interface IValidatingFieldReader
 
     /// <summary>Whether <paramref name="field"/> has been marked touched.</summary>
     /// <param name="field">The field.</param>
-    /// <returns><see langword="true"/> once touched.</returns>
+    /// <returns><see langword="true"/> once touched, until <see cref="IFormidableEngine.Forget"/> names it.</returns>
     bool IsFieldTouched(FieldIdentifier field);
 
     /// <summary>Whether <paramref name="field"/> has a warning and whether it has an info, read together in a single scan of its issues.</summary>

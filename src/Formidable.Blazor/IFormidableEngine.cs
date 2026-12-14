@@ -97,6 +97,20 @@ public interface IFormidableEngine
     /// <param name="field">The field.</param>
     void MarkTouched(FieldIdentifier field);
 
+    /// <summary>Says the app changed these fields' values in code, so each is treated as never answered: not touched, not engaged, and nothing a submit or the server said of it shows. Values are left alone.</summary>
+    /// <param name="fields">The fields whose values the app changed; a field named twice counts once.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="fields"/> is <see langword="null"/>; an engine without the feature does not throw.</exception>
+    /// <remarks>
+    /// One call is one edit, however many fields it names: the form is checked once for it, as
+    /// for a committed change, and a reply marked before it is dropped. A submit still checks a
+    /// forgotten field, and shows it again if it fails and is on screen. A call that names no
+    /// field does nothing. An engine without the feature does nothing. Call it from the
+    /// renderer's synchronization context.
+    /// </remarks>
+    void Forget(params FieldIdentifier[] fields)
+    {
+    }
+
     /// <summary>Validates the whole model under the submit profile, discloses what is on screen, and reports whether the submit may proceed.</summary>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <returns>The outcome; blocked, with nothing shown, when a newer submit or load answered in its place (its report empty when the check honoured the cancellation, its own otherwise), and when values were edited during each of its three checks and the last found no error; blocked, with the form's fault message showing and the exception as <see cref="SubmitOutcome.Fault"/>, when a rule failed during the check while no newer submit or load had taken its place.</returns>
@@ -133,8 +147,9 @@ public interface IFormidableEngine
     /// <remarks>
     /// A reply replaces the previous one. It stands until the next submit or load, or until the
     /// form is re-checked after a later edit or after a field leaves the form; a live check, one
-    /// already running when the reply arrives, and a re-check after only a field joining leave it.
-    /// Applying sets <see cref="HasSubmitted"/> and clears a standing
+    /// running as the reply arrives, and a re-check after only a field joining leave it.
+    /// <see cref="Forget"/> drops at once what the reply says of fields it names. Applying sets
+    /// <see cref="HasSubmitted"/> and clears a standing
     /// <see cref="FormidableOptions.ValidationFaultMessage"/>. Only
     /// <see cref="FormidableOptions.DisclosureOverride"/> answering <see langword="false"/> hides
     /// an error. Call it from the renderer's synchronization context.
@@ -175,10 +190,11 @@ public interface IFormidableEngine
     /// <exception cref="ArgumentNullException"><paramref name="issues"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// The reply is dropped when, after the mark, a value was edited (a change an input holds until
-    /// a blur counts when the blur announces it), the page loaded values, a component that renders
-    /// a field arrived or left, or a reset replaced the engine, or once the engine is disposed. A
-    /// dropped reply shows nothing, sets nothing and moves no focus. The default mark applies every
-    /// reply. Call it from the renderer's synchronization context.
+    /// a blur counts when the blur announces it), <see cref="Forget"/> named a field, the page
+    /// loaded values, a component that renders a field arrived or left, or a reset replaced the
+    /// engine, or once the engine is disposed. A dropped reply shows nothing, sets nothing and
+    /// moves no focus. The default mark applies every reply. Call it from the renderer's
+    /// synchronization context.
     /// </remarks>
     bool ApplyServerIssues(IEnumerable<ValidationIssue> issues, ServerRequestMark sentAt)
     {

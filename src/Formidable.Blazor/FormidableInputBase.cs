@@ -20,7 +20,7 @@ public abstract class FormidableInputBase<[DynamicallyAccessedMembers(Dynamicall
 {
     private const string BlurAttributeName = "onblur";
 
-    /// <summary>Whether a commit has happened after the engine was last told; set by <see cref="CommitValueAsync"/>, cleared by <see cref="NotifyChanged"/> and on rebind, and what a blur under <see cref="InputUpdateMode.OnBlur"/> delivers.</summary>
+    /// <summary>Whether a commit has happened after the engine was last told; set by <see cref="CommitValueAsync"/>, cleared by <see cref="NotifyChanged"/>, on rebind and when the page forgets the field, and what a blur under <see cref="InputUpdateMode.OnBlur"/> delivers.</summary>
     private bool _notificationPending;
 
     /// <summary>The field this input speaks for when <c>@bind-Value</c> does not name it, or when another field should; wins over <see cref="ValueExpression"/>. Defaults to <see langword="null"/>, which leaves <see cref="ValueExpression"/> to name the field.</summary>
@@ -110,8 +110,13 @@ public abstract class FormidableInputBase<[DynamicallyAccessedMembers(Dynamicall
         Field = ResolveField();
         ElementId = FormidableFieldId.For(Field);
         MessagesElementId = FormidableFieldId.MessagesFor(ElementId);
-        return context.Registry.RegisterWithHold(Field, KeepRegistered, HoldsLiveMessages);
+        return context.Registry.RegisterWithHold(Field, KeepRegistered, HoldsLiveMessages, DropHeldNotification);
     }
+
+    /// <summary>Drops the commit a blur was to report, because the page forgot the field: the value that commit wrote is one the page has replaced.</summary>
+    // Reached through the registration, so it stops with it. A commit made after the forget sets
+    // the flag again, and NotifyChanged reports whether or not the flag is set.
+    private void DropHeldNotification() => _notificationPending = false;
 
     /// <summary>Adds the attributes every validated input shares, in this order: the splat, then <c>id</c>, <c>class</c> and the aria attributes <see cref="FormidableFieldContext.InputAttributes"/> bundles, using four sequence numbers from <paramref name="sequence"/>.</summary>
     /// <param name="builder">The render tree being built.</param>

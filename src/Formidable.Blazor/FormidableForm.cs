@@ -946,6 +946,26 @@ public sealed class FormidableForm<TModel> : ComponentBase, IDisposable
         }
     }
 
+    /// <summary>Says the app changed these fields' values in code, through <see cref="IFormidableEngine.Forget"/>: each is treated as never answered, and the form is checked once for the call, as for a committed change. Values are left alone.</summary>
+    /// <param name="fields">The fields whose values the app changed; a field named twice counts once.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="fields"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">No engine has been built yet.</exception>
+    /// <remarks>
+    /// The contract is <see cref="IFormidableEngine.Forget"/>'s. Once the form is disposed the call
+    /// is dropped: nothing is forgotten and no check starts. Call it from the renderer's
+    /// synchronization context.
+    /// </remarks>
+    public void Forget(params FieldIdentifier[] fields)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        if (_disposed)
+        {
+            return;
+        }
+
+        RequireEngine().Forget(fields);
+    }
+
     /// <summary>Applies a server reply's issues as the server's current answer and, when the reply carries an error, moves focus to the first error on the page.</summary>
     /// <param name="issues">The server's current issues; enumerated once.</param>
     /// <exception cref="ArgumentNullException"><paramref name="issues"/> is <see langword="null"/>.</exception>

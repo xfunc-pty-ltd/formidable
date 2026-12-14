@@ -99,4 +99,31 @@ public class FieldRegistryTests
 
         Assert.True(_registry.HasEverRegistered(Field("Description")));
     }
+
+    // Property: a registration that asked to hear when its field is forgotten hears of that field
+    // alone, once for each time it is named, and only while the registration stands: once its
+    // handle is disposed, kept or not, it hears nothing, and a second registration for the same
+    // field goes on hearing. Mutations that must break it: tell every field's registrations
+    // whichever field is named; leave a disposed registration's callback in place.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_registration_hears_of_its_own_field_being_forgotten_until_it_is_disposed(bool keepRegistered)
+    {
+        var first = 0;
+        var second = 0;
+        var other = 0;
+        var registration = _registry.RegisterWithHold(Field("Description"), keepRegistered, holdsLiveMessages: false, () => first++);
+        using var beside = _registry.RegisterWithHold(Field("Description"), keepRegistered: false, holdsLiveMessages: false, () => second++);
+        using var elsewhere = _registry.RegisterWithHold(Field("Quantity"), keepRegistered: false, holdsLiveMessages: false, () => other++);
+        using var silent = _registry.Register(Field("Description"));
+
+        _registry.NoteForgotten(Field("Description"));
+        _registry.NoteForgotten(Field("Never rendered"));
+        Assert.Equal((1, 1, 0), (first, second, other));
+
+        registration.Dispose();
+        _registry.NoteForgotten(Field("Description"));
+        Assert.Equal((1, 2, 0), (first, second, other));
+    }
 }

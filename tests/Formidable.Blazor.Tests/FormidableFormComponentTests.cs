@@ -745,22 +745,28 @@ public class FormidableFormComponentTests : BunitContext
         await Services.DisposeAsync();
     }
 
-    // Both forwards and SubmitAsync run through the engine the form builds on its first parameter
-    // set, so a call that beats that render has nothing to run on. It says so by name rather than
-    // surfacing as a bare NullReferenceException from inside the component.
+    // Both ApplyServerIssues forwards, Forget and SubmitAsync run through the engine the form
+    // builds on its first parameter set, so a call that beats that render has nothing to run on.
+    // It says so by name rather than surfacing as a bare NullReferenceException from inside the
+    // component, and each call carries the same message. Mutation that must break it for Forget:
+    // the form skips the call while it has no engine, so nothing is thrown.
     [Fact]
     public async Task Calls_before_the_engine_exists_name_the_form_and_the_reference()
     {
         var form = new FormidableForm<EngineOrder>();
+        var description = new FieldIdentifier(new EngineOrder(), nameof(EngineOrder.Description));
 
         var byIssues = Assert.Throws<InvalidOperationException>(() => form.ApplyServerIssues([]));
         var byProblem = Assert.Throws<InvalidOperationException>(
             () => form.ApplyServerIssues(new FormidableValidationProblem()));
+        var byForget = Assert.Throws<InvalidOperationException>(() => form.Forget(description));
         var bySubmit = await Assert.ThrowsAsync<InvalidOperationException>(() => form.SubmitAsync());
 
         Assert.Contains("FormidableForm", byIssues.Message);
         Assert.Contains("@ref", byIssues.Message);
+        Assert.Contains("has no engine yet", byIssues.Message);
         Assert.Equal(byIssues.Message, byProblem.Message);
+        Assert.Equal(byIssues.Message, byForget.Message);
         Assert.Equal(byIssues.Message, bySubmit.Message);
     }
 

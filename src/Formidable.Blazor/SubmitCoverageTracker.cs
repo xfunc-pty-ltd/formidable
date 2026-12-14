@@ -75,27 +75,28 @@ internal sealed class SubmitCoverageTracker(
 
     // Whether the cached stale answer declined the held one for want of a re-answer on its way
     // (ServeHeldCoverage's second route). Whether a re-answer is on its way is a fact that can
-    // become true after the decline: a field change arms or starts its re-answer after its
-    // first-touch publish, and a server apply arms the held-back re-check after its publish, so a
-    // read made inside either publish (a page that reads field state in its StateChanged handler)
-    // asks before the arm exists. The engine answers most of those reads itself: a change's or an
-    // apply's handler counts the arm it is about to make from its first publish on (its own flag,
-    // which the promise delegate here reads), so the promise usually stands at the publish. The
-    // held vouch is served while a re-answer is demonstrably on its way, so a declined answer
-    // re-checks the promise at each read, as a served one does, and serves the held answer the
-    // moment the promise appears: a decline with nothing on its way serves again as a pass begins
-    // or a fire arms one; one past a hung pass's bound serves again only as a pass begins, since
-    // the bound outranks every arm while that pass stays current. Every recompute clears it.
+    // become true after the decline: a field change or a forget arms or starts its re-answer
+    // after its first publish (the change's touch, the forget's removals), and a server apply
+    // arms the held-back re-check after its publish, so a read made inside either publish (a page
+    // that reads field state in its StateChanged handler) asks before the arm exists. The engine
+    // answers most of those reads itself: a change's, a forget's or an apply's handler counts the
+    // arm it is about to make from its first publish on (its own flag, which the promise delegate
+    // here reads), so the promise usually stands at the publish. The held vouch is served while a
+    // re-answer is demonstrably on its way, so a declined answer re-checks the promise at each
+    // read, as a served one does, and serves the held answer the moment the promise appears: a
+    // decline with nothing on its way serves again as a pass begins or a fire arms one; one past a
+    // hung pass's bound serves again only as a pass begins, since the bound outranks every arm
+    // while that pass stays current. Every recompute clears it.
     private bool _heldDeclinedForWantOfPromise;
 
     // The fields edited since the held answer was computed — added beside the edit stamp as each
-    // field change arrives, cleared whenever a fresh compute holds a new answer. While an answer
-    // is served across an edit these are the fields it cannot speak for: the edits invalidated
-    // exactly their values, so they paint as they would with no hold anywhere — which is what
-    // keeps a just-emptied required field from wearing green on the strength of a value it no
-    // longer holds. Never pruned on field departure, deliberately: excluding a departed field
-    // affects nothing rendered, an identity that returns was genuinely edited and stays honestly
-    // excluded, and every fresh hold clears the set whole anyway.
+    // field change arrives or a Forget call names the field, cleared whenever a fresh compute holds
+    // a new answer. While an answer is served across an edit these are the fields it cannot speak
+    // for: the edits invalidated exactly their values, so they paint as they would with no hold
+    // anywhere — which is what keeps a just-emptied required field from wearing green on the
+    // strength of a value it no longer holds. Never pruned on field departure, deliberately:
+    // excluding a departed field affects nothing rendered, an identity that returns was genuinely
+    // edited and stays honestly excluded, and every fresh hold clears the set whole anyway.
     private readonly HashSet<FieldIdentifier> _editedPastHold = [];
 
     /// <summary>How long a pass in flight counts as a re-answer on its way for the held vouch: thirty seconds of the pass's own age.</summary>
@@ -411,8 +412,8 @@ internal sealed class SubmitCoverageTracker(
         _coverageServedAcrossEdit = true;
     }
 
-    /// <summary>Records a field edited past the held answer, which an answer served across the edit then cannot vouch for; called as each field-changed notification arrives.</summary>
-    /// <param name="field">The field the committed change named.</param>
+    /// <summary>Records a field edited past the held answer, which an answer served across the edit then cannot vouch for; called for each field a field-changed notification or a Forget call names.</summary>
+    /// <param name="field">The field the edit named.</param>
     internal void NoteEdit(FieldIdentifier field) => _editedPastHold.Add(field);
 
     /// <summary>Marks that a coverage source moved (a pass ending, a probe landing that filed or recorded, the field-set clear), so the next read recomputes.</summary>

@@ -330,20 +330,26 @@ public class FormidableValidatorComponentTests : BunitContext
             new FieldIdentifier(order, nameof(EngineOrder.Description))).IsTouched);
     }
 
-    // Mirrors FormidableForm's identical guard test: both forwarders beat the engine's first
-    // build the same way, and say so by name rather than a bare NullReferenceException.
+    // Mirrors FormidableForm's identical guard test: both ApplyServerIssues forwarders and Forget
+    // beat the engine's first build the same way, and say so by name rather than a bare
+    // NullReferenceException, each with the same message. Mutation that must break it for
+    // Forget: the component skips the call while it has no engine, so nothing is thrown.
     [Fact]
     public void Calls_before_the_engine_exists_name_the_component_and_the_reference()
     {
         var validator = new FormidableValidator<EngineOrder>();
+        var description = new FieldIdentifier(new EngineOrder(), nameof(EngineOrder.Description));
 
         var byIssues = Assert.Throws<InvalidOperationException>(() => validator.ApplyServerIssues([]));
         var byProblem = Assert.Throws<InvalidOperationException>(
             () => validator.ApplyServerIssues(new FormidableValidationProblem()));
+        var byForget = Assert.Throws<InvalidOperationException>(() => validator.Forget(description));
 
         Assert.Contains("FormidableValidator", byIssues.Message);
         Assert.Contains("@ref", byIssues.Message);
+        Assert.Contains("has no engine yet", byIssues.Message);
         Assert.Equal(byIssues.Message, byProblem.Message);
+        Assert.Equal(byIssues.Message, byForget.Message);
     }
 
     // Attach mode's own submit entry point exists so a page driving its own <form> gets the whole

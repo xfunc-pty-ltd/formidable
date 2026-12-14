@@ -59,6 +59,7 @@ public sealed class FieldRegistry
     /// <param name="field">The field being rendered.</param>
     /// <param name="keepRegistered">As for <see cref="Register"/>.</param>
     /// <param name="holdsLiveMessages"><see langword="true"/> holds the field's live messages while this registration stands and holds, then until <see cref="SettleReleasedHolds"/> runs, and while a retention it counts toward does.</param>
+    /// <param name="forgotten">Called when <see cref="NoteForgotten"/> names the field while this registration stands; <see langword="null"/> for a component that keeps nothing a forget should drop.</param>
     /// <returns>The handle to dispose when the field leaves the page.</returns>
     // No consumer event handler runs here: HeldStateChanged reaches the engine, which rewrites the
     // field's messages and posts its notifications past the batch, and Changed reaches the roots,
@@ -66,7 +67,7 @@ public sealed class FieldRegistry
     // over a holding retention ends that hold at once, and under EngagedAndVisible the engine's
     // rewrite reads DisclosureOverride. If the flip throws, the registration is taken back before
     // the throw leaves, so a caller that never received a handle leaves nothing registered.
-    internal FieldRegistration RegisterWithHold(FieldIdentifier field, bool keepRegistered, bool holdsLiveMessages)
+    internal FieldRegistration RegisterWithHold(FieldIdentifier field, bool keepRegistered, bool holdsLiveMessages, Action? forgotten = null)
     {
         var wasHeld = HeldNow(field);
         var existed = _entries.TryGetValue(field, out var entry);
@@ -80,6 +81,7 @@ public sealed class FieldRegistry
         }
 
         entry.Registrations++;
+        entry.Forgotten += forgotten;
         if (holdsLiveMessages)
         {
             entry.Holding++;
@@ -116,7 +118,7 @@ public sealed class FieldRegistry
         }
 
         Changed?.Invoke();
-        return new FieldRegistration(this, field, keepRegistered, holdsLiveMessages);
+        return new FieldRegistration(this, field, keepRegistered, holdsLiveMessages, forgotten);
     }
 
     /// <summary>Whether the field is currently rendered, or retained by a handle disposed with <c>keepRegistered</c>.</summary>
@@ -220,6 +222,20 @@ public sealed class FieldRegistry
     // FormidableOptions.NeverRegisteredFieldDiagnostic.
     internal bool HasEverRegistered(FieldIdentifier field) => _everRegistered.Contains(field);
 
+    /// <summary>Tells every component registered for <paramref name="field"/> that asked to hear of it that the page forgot the field.</summary>
+    /// <param name="field">The field a <see cref="IFormidableEngine.Forget"/> call names.</param>
+    // The engine calls this as it forgets the field, on the renderer's synchronization context.
+    // What a component keeps for its field beside the engine's own records goes here: a kit input
+    // drops the change it holds for a blur, which would otherwise report a value the page has
+    // replaced. A field nothing renders has no entry, and nothing is called for it.
+    internal void NoteForgotten(FieldIdentifier field)
+    {
+        if (_entries.TryGetValue(field, out var entry))
+        {
+            entry.Forgotten?.Invoke();
+        }
+    }
+
     /// <summary>Hands over every field that stopped counting as registered since the last call, and forgets them; empty when none did.</summary>
     /// <returns>The fields, in no order. One that registered again since is included, so the caller tests each against the registry as it stands.</returns>
     internal FieldIdentifier[] TakeLeftFields()
@@ -239,10 +255,11 @@ public sealed class FieldRegistry
     /// <param name="field">The field one registration of which ends.</param>
     /// <param name="keepRegistered"><see langword="true"/> retains the field as registered once its last registration ends; <see langword="false"/> also drops an earlier retention.</param>
     /// <param name="holdsLiveMessages">Whether the ending registration held the field's live messages as it ended: its hold stands until <see cref="SettleReleasedHolds"/>, and a kept one makes the retention its visit leaves hold.</param>
+    /// <param name="forgotten">The callback the ending registration gave as it registered, which stops being called; <see langword="null"/> when it gave none.</param>
     // Changed is always raised: the one flip that happens here starts a hold (a last plain
     // registration ending over a retention that holds), and the engine's rewrite for a field that
     // becomes held reads no consumer delegate (see RegisterWithHold).
-    internal void Unregister(FieldIdentifier field, bool keepRegistered, bool holdsLiveMessages)
+    internal void Unregister(FieldIdentifier field, bool keepRegistered, bool holdsLiveMessages, Action? forgotten = null)
     {
         if (!_entries.TryGetValue(field, out var entry) || entry.Registrations == 0)
         {
@@ -252,6 +269,7 @@ public sealed class FieldRegistry
         _version++;
         var wasHeld = HeldNow(field);
         entry.Registrations--;
+        entry.Forgotten -= forgotten;
         if (holdsLiveMessages && entry.Holding > 0)
         {
             entry.Holding--;
@@ -368,6 +386,9 @@ public sealed class FieldRegistry
         // Any, not only the last to end: a kept waiting wrapper disposed ahead of the kept plain
         // input it wraps still holds the retention the two leave. A new visit forgets it.
         public bool KeptHolds;
+
+        /// <summary>What the current registrations asked to have called when the page forgets the field; <see langword="null"/> when none asked.</summary>
+        public Action? Forgotten;
 
         /// <summary>Whether the field is held: by its current registrations while any stand, else by its retention.</summary>
         // A retention speaks for the field only while nothing else does. A component registered

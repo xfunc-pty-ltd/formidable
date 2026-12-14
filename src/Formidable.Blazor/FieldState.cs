@@ -13,7 +13,7 @@ public readonly record struct FieldState
     {
     }
 
-    /// <summary>Whether the field has been committed, marked touched through <see cref="IFormidableEngine.MarkTouched"/> (which <see cref="FormidableFieldContext.MarkTouched"/> wraps), or adopted by <see cref="IFormidableEngine.DiscloseLoadedValuesAsync"/>.</summary>
+    /// <summary>Whether the field has been committed, marked touched through <see cref="IFormidableEngine.MarkTouched"/> (which <see cref="FormidableFieldContext.MarkTouched"/> wraps), or adopted by <see cref="IFormidableEngine.DiscloseLoadedValuesAsync"/>, and <see cref="IFormidableEngine.Forget"/> has not named it since.</summary>
     public bool IsTouched { get; init; }
 
     /// <summary>Whether the <c>EditContext</c> reports the field as modified.</summary>

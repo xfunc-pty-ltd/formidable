@@ -26,39 +26,39 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     where TModel : class
 {
     // Thread discipline, in one place. Every source above mutates on the renderer's dispatcher
-    // and only from the still-current pass, except that ApplyServerIssues writes synchronously
-    // on the calling thread, which is why it and ValidateForSubmitAsync ask to be called from
-    // the renderer's synchronization context, as MarkServerRequest and IsCurrent do for the two
-    // readings they take and compare. The two stamps that date the submit channel's
-    // client answer and the server's answer keep the same rule: _submitAnswerEditStamp moves only
-    // beside the stored answer it dates, in a landing's version-gated dispatch, and
-    // _serverAnswerEditStamp only in ApplyServerIssues. Pass bookkeeping (_version, _passCts,
-    // _currentPass, _touched, _engagedFields, _pendingRefreshFields, _refreshArmedByApply,
-    // _returnedRefreshFields, _pendingDebouncedLiveFields, _validityCheckArmed) mutates
-    // synchronously on the caller's context, with these exceptions on the dispatcher:
-    // _pendingRefreshFields when a refresh snapshots and clears it at begin, and
-    // _refreshArmedByApply as that begin clears it, as a probe's exit arms a re-check an apply
-    // left waiting (EndProbe), and in the dispatch after a submit's or load's end, which arms the
-    // re-check that pass was to answer; _returnedRefreshFields when a refresh takes it
-    // at begin, when a landing empties it, and when a re-check a submit or load cancelled is given
-    // back;
-    // _engagedFields when a rendered-field-set change prunes
-    // departed fields (a live pass snapshots the set at begin and intersects at apply, but no
-    // pass removes an entry, and a submit leaves the set standing); _touched and _engagedFields
-    // when the load's apply adopts fields; _pendingDebouncedLiveFields when the live timer fires,
-    // when a field-set change prunes it, and in the dispatch after a pass ends, where a check
-    // given back joins it or a cleared LiveDebounce empties it; _validityCheckArmed when the
-    // validity timer fires, when a landing's adopted answer or a probe's exit that arms an apply's
-    // re-check drops the check (StandDownValidityCheck), and in the dispatch after a pass ends,
-    // where ArmDeferredFires arms or drops the check, RecheckFormValidity arms it, and the
+    // and only from the still-current pass, except that ApplyServerIssues and Forget write
+    // synchronously on the calling thread (ForgetAnswers lists what Forget removes), which is why
+    // they and ValidateForSubmitAsync ask to be called from the renderer's synchronization context,
+    // as MarkServerRequest and IsCurrent do for the two readings they take and compare. The two
+    // stamps that date the submit channel's client answer and the server's answer keep the same
+    // rule: _submitAnswerEditStamp moves only beside the stored answer it dates, in a landing's
+    // version-gated dispatch, and _serverAnswerEditStamp only in ApplyServerIssues. Pass
+    // bookkeeping (_version, _passCts, _currentPass, _touched, _engagedFields,
+    // _pendingRefreshFields, _refreshArmedByApply, _returnedRefreshFields,
+    // _pendingDebouncedLiveFields, _validityCheckArmed) mutates synchronously on the caller's
+    // context, with these exceptions on the dispatcher: _pendingRefreshFields when a refresh
+    // snapshots and clears it at begin, and _refreshArmedByApply as that begin clears it, as a
+    // probe's exit arms a re-check an apply left waiting (EndProbe), and in the dispatch after a
+    // submit's or load's end, which arms the re-check that pass was to answer;
+    // _returnedRefreshFields when a refresh takes it at begin, when a landing empties it, and when
+    // a re-check a submit or load cancelled is given back; _engagedFields when a rendered-field-set
+    // change prunes departed fields (a live pass snapshots the set at begin and intersects at
+    // apply, but no pass removes an entry, and a submit leaves the set standing); _touched and
+    // _engagedFields when the load's apply adopts fields; _pendingDebouncedLiveFields when the live
+    // timer fires, when a field-set change prunes it, and in the dispatch after a pass ends, where
+    // a check given back joins it or a cleared LiveDebounce empties it; _validityCheckArmed when
+    // the validity timer fires, when a landing's adopted answer or a probe's exit that arms an
+    // apply's re-check drops the check (StandDownValidityCheck), and in the dispatch after a pass
+    // ends, where ArmDeferredFires arms or drops the check, RecheckFormValidity arms it, and the
     // held-back re-check's arm drops it; and
     // _currentPass with
     // _currentPassScope, which the pass that recorded them clears beside
     // IsValidating, the scope also as a rendered-field-set change reads a running submit's
     // again (RereadSubmitScope). _displaced is opened or taken over on the caller's context as a
     // submit or load begins, and extended as a live check stands down for one (on the dispatcher
-    // for the load's own follow-up check and a check given back), and is dropped or detached on
-    // the dispatcher as that submit or load ends.
+    // for the load's own follow-up check and a check given back), pruned on the dispatcher as a
+    // rendered-field-set change finds a field of its gone, and is dropped or detached on the
+    // dispatcher as that submit or load ends.
     // The running validity check's marker (_validityCheckRunning, _validityCheckStartedAt),
     // _submitAnswered, _validityCheckOwedByLoad and _giveBacksPending move on the dispatcher, with
     // the one exception the end of this paragraph names: the marker as the timer fires and in the
@@ -93,18 +93,19 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     // _refreshArmed where the refresh timer is armed and where it
     // fires; and _validityRecheckOwed on the dispatcher alone. The probe is not a pass and never
     // touches the pass bookkeeping. _editStamp moves synchronously on the caller's context as
-    // each field change arrives and as DiscloseLoadedValuesAsync begins, and
-    // reaches the verdict store only as an argument; the store is planned against, filed into
-    // and cleared only on the dispatcher, its writes generation-gated inside TryFile with the
-    // version gate staying in the pass's dispatch here. On the coverage tracker, reading is the
-    // mutation (a render-path GetFieldState ask recomputes its cached answer in place) and it
-    // carries no locking or dispatch of its own; its two edit-shaped writes (NoteEdit on a field
-    // change, Abandon at the load's opening) ride the caller's context beside the stamp moves
-    // they belong to, and every other write happens on the dispatcher.
-    // _reAnswerArmsBeforeReturn is set and restored synchronously on the caller's context, around
-    // HandleCommittedChange in a field change's handler and around the held-back re-check's arm
-    // in ApplyServerIssues, and is read by ReAnswerOnItsWay on whichever context reads field
-    // state inside those two runs.
+    // each field change arrives, as a Forget call that names a field is made and as
+    // DiscloseLoadedValuesAsync begins, and reaches the verdict store only as an argument; the
+    // store is planned against, filed into and cleared only on the dispatcher, its writes
+    // generation-gated inside TryFile with the version gate staying in the pass's dispatch here. On
+    // the coverage tracker, reading is the mutation (a render-path GetFieldState ask recomputes its
+    // cached answer in place) and it carries no locking or dispatch of its own; its two edit-shaped
+    // writes (NoteEdit on a field change or a forget, Abandon at the load's opening) ride the
+    // caller's context beside the stamp moves they belong to, and every other write happens on the
+    // dispatcher. _reAnswerArmsBeforeReturn is set and restored synchronously on the caller's
+    // context, in HandleEdit around a field change's touch or a forget's removals and the
+    // HandleCommittedChange that follows, and around the held-back re-check's arm in
+    // ApplyServerIssues, and is read by ReAnswerOnItsWay on whichever context reads field state
+    // inside those runs.
     //
     // An await calls ConfigureAwait(false) exactly when its continuation is off the dispatcher
     // and needs neither the renderer's context nor the state above. Every await in this file and
@@ -135,7 +136,7 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
 
     // The fields the live channel answers for, and that are still on the page — fed by
     // HandleFieldChanged for a committed change and by AdoptLoadedValues for a value a load
-    // decided for, pruned by OnRenderedFieldsChanged, never cleared by any pass. A live
+    // decided for, pruned by OnRenderedFieldsChanged and by Forget, never cleared by any pass. A live
     // pass's verdict answers exactly this set (snapshotted as the pass begins), which is what
     // lets a cross-field verdict clear, or appear, on a field the triggering edit never named.
     // Distinct from _touched: touched gates CSS state classes, engagement gates the live
@@ -167,6 +168,8 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     // published report is assembled from the per-rule verdict store, so this is the
     // submit-profile-selected verdicts resolved once per publish; a whole-profile fallback
     // validator publishes its last report here the same way, and every view reads identically.
+    // Between two answers only Forget writes here: it takes out the entries of the fields it
+    // names.
     private Dictionary<FieldIdentifier, List<ValidationIssue>> _submitVerdictErrors = [];
     private Dictionary<FieldIdentifier, List<ValidationIssue>> _submitVerdictAdvisories = [];
 
@@ -184,7 +187,8 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     // A field whose client answer was already showing at the issue's severity is never added. The
     // set empties when the stored answer is replaced by a check that began at the current edit
     // stamp (RecordSubmitAnswer): a check that began before any later edit answers for values the
-    // model no longer holds, and would bring back exactly what the set holds back. A refresh the
+    // model no longer holds, and would bring back exactly what the set holds back. Forget takes
+    // out the fields it names, which it also takes out of the ledgers. A refresh the
     // apply arms at zero brings that answer (RecheckHeldBackAnswers). An apply made while a submit
     // runs, or a load begun at the latest edit, arms none, since that pass is on its way to the
     // answer; if the pass ends without one, the re-check is asked for again at its end, under the
@@ -246,8 +250,9 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     // notwithstanding — and merges by UNION: once revealed, a field stays watched, so an error
     // that returns after being fixed rediscloses at the next pass to answer the submit profile,
     // with no further submit. Only a successful submit resets them (errors un-reveal wholesale;
-    // advisories re-freeze to the fresh sites). Two sets because the two channels reveal
-    // independently: a field can be an advisory site without ever having been an error site.
+    // advisories re-freeze to the fresh sites), and only Forget takes a single field out, from
+    // both at once. Two sets because the two channels reveal independently: a field can be an
+    // advisory site without ever having been an error site.
     private readonly HashSet<FieldIdentifier> _revealedErrorFields = [];
     private readonly HashSet<FieldIdentifier> _revealedAdvisoryFields = [];
 
@@ -257,8 +262,10 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     // with a newer answer clears it (see SupersedesServerAnswer):
     // the server's answer is a snapshot of one round trip, and a newer whole-model answer
     // supersedes it (a matching client issue continues through the client view by construction).
-    // Never mixed into the client sources above; the views merge the two at read time, client
-    // copy first, which is what makes the client's copy the one that shows on identical text.
+    // Between those, Forget removes the entries of the fields it names and leaves the rest of
+    // the reply standing. Never mixed into the client sources above; the views merge the two at
+    // read time, client copy first, which is what makes the client's copy the one that shows on
+    // identical text.
     private readonly Dictionary<FieldIdentifier, List<ValidationIssue>> _serverErrors = [];
     private readonly Dictionary<FieldIdentifier, List<ValidationIssue>> _serverAdvisories = [];
 
@@ -425,18 +432,18 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     // did.
     private int _lastSubmitLiveEditStamp = -1;
 
-    // Whether the handler running, a committed change's or a server apply's, arms or starts a
-    // re-answer of the submit rules before it returns. Each publishes before it arms: the change
-    // publishes its touch ahead of the live start, the debounce add, the refresh arm and the
-    // validity arm, and the apply publishes its rebuilt store ahead of the re-check it arms for
-    // the answers it held back. A vouch read inside that publish (the change set's diff, or a
-    // page reading field state in its StateChanged handler) would otherwise find nothing on its
-    // way and decline the held answer, taking green off every other field for one publish and
-    // putting it back at the next. So the handler decides, from the same conditions its arms
-    // use, whether an arm follows, and ReAnswerOnItsWay counts it while the handler runs, behind
-    // the bound as every other arm is (a pass hung past HeldVouchBound outranks it). Decided
-    // per configuration, never assumed: under a window that never closes with tracking off and
-    // no submit yet nothing follows, and the vouch is withheld as documented.
+    // Whether the handler running, a committed change's, a forget's or a server apply's, arms or
+    // starts a re-answer of the submit rules before it returns. Each publishes before it arms: the
+    // change publishes its touch, and the forget its removals, ahead of the live start, the
+    // debounce add, the refresh arm and the validity arm, and the apply publishes its rebuilt
+    // store ahead of the re-check it arms for the answers it held back. A vouch read inside that
+    // publish (the change set's diff, or a page reading field state in its StateChanged handler)
+    // would otherwise find nothing on its way and decline the held answer, taking green off every
+    // other field for one publish and putting it back at the next. So the handler decides, from the
+    // same conditions its arms use, whether an arm follows, and ReAnswerOnItsWay counts it while
+    // the handler runs, behind the bound as every other arm is (a pass hung past HeldVouchBound
+    // outranks it). Decided per configuration, never assumed: under a window that never closes with
+    // tracking off and no submit yet nothing follows, and the vouch is withheld as documented.
     private bool _reAnswerArmsBeforeReturn;
 
     // Whether a refresh is armed at a wait that passes and has not yet fired, whichever arm site
@@ -467,9 +474,10 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     // not a mutation: a model changed without one moves the counter no more than an untouched
     // model does, so the agreement it reports is only ever as good as the notifications it is
     // given. The store clear in OnRenderedFieldsChanged covers the one silent change the engine
-    // can see unaided — the rendered field set moving — and DiscloseLoadedValuesAsync moves
-    // this counter itself, because a page calling it is saying outright that the model now
-    // holds values nothing notified for. Nothing covers the rest.
+    // can see unaided — the rendered field set moving — and DiscloseLoadedValuesAsync and a
+    // Forget call that names a field move this counter themselves, because a page making either
+    // call is saying outright that the model now holds values nothing notified for. Nothing
+    // covers the rest.
     private int _editStamp;
 
     // What a ServerRequestMark holds in this engine's place: compared by reference by the marked
@@ -1255,7 +1263,7 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
 
     /// <inheritdoc cref="IValidatingFieldReader.IsFieldTouched"/>
     /// <param name="field">The field.</param>
-    /// <returns><see langword="true"/> once <see cref="MarkTouched"/> or a load has marked it.</returns>
+    /// <returns><see langword="true"/> once <see cref="MarkTouched"/> or a load has marked it, and <see cref="Forget"/> has not named it since.</returns>
     bool IValidatingFieldReader.IsFieldTouched(FieldIdentifier field) => _touched.Contains(field);
 
     /// <inheritdoc cref="IValidatingFieldReader.FieldAdvisories"/>
@@ -1818,6 +1826,36 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
         }
     }
 
+    /// <inheritdoc />
+    /// <param name="fields">The fields whose values the app changed.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="fields"/> is <see langword="null"/>.</exception>
+    // A disposed engine is tested for here, where MarkTouched leaves it to the publish: past this
+    // line the call clears the modified flag on an EditContext that, under FormidableValidator,
+    // belongs to the page and outlives the engine, and starts a check, which a disposed engine
+    // refuses by throwing. The fields are copied into a set before anything is published. The
+    // call publishes its removals and then goes on to read the fields again, for the window, the
+    // check and the re-check it arms, so a StateChanged handler that rewrote the caller's array
+    // inside that publish would otherwise change which fields those light. The set also makes a
+    // field named twice one field. Nothing reads the fields once the call has returned. A call
+    // that names none is no edit: the stamp stays, so a marked reply still lands.
+    public void Forget(params FieldIdentifier[] fields)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        if (_disposed)
+        {
+            return;
+        }
+
+        HashSet<FieldIdentifier> named = [.. fields];
+        if (named.Count == 0)
+        {
+            return;
+        }
+
+        FieldIdentifier[] distinct = [.. named];
+        HandleEdit(distinct, forgotten: true);
+    }
+
     /// <summary>The model-level identifier: the root model with an empty field name, which an issue with an empty path resolves to.</summary>
     internal FieldIdentifier ModelLevelField => new(_model, string.Empty);
 
@@ -1918,18 +1956,18 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
         // moved into its place, or no row. It reads the paths the last live check filed, so a
         // kept row whose list shifted ahead of it before a check re-filed its verdict (an open
         // LiveDebounce window, a rule that awaits, a list edit with no notification) goes too,
-        // and a row deleted while off the page stays until a live check answers it empty or a
-        // later change finds its path naming another row, or none. The answer is taken again at
-        // every field-set change, so a kept field whose view stops showing such an issue leaves at
-        // the next one, and a held field, whose view shows nothing, is never kept. Nothing else
-        // re-decides disclosure here: on the live channel, engagement decides which fields answer
-        // at all, the view's own filters (the opt-in policy and the submit hold) sit in
-        // LiveViewOf, and pruning per issue, over a set keyed by field, would suppress live issues
-        // the engine otherwise reports. A field that never rendered can be engaged too, since a
-        // consumer may notify a change for one, and it is precisely the field this must not drop:
-        // it never arrived, so it cannot have left, and every surface the default discloses it on
-        // (the store a native ValidationMessage reads above all) is one it reaches without a
-        // registration of its own.
+        // and a row deleted while off the page stays until a live check answers it empty, a
+        // later change finds its path naming another row (or none), or a Forget call names it.
+        // The answer is taken again at every field-set change, so a kept field whose view stops
+        // showing such an issue leaves at the next one, and a held field, whose view shows nothing,
+        // is never kept. Nothing else re-decides disclosure here: on the live channel, engagement
+        // decides which fields answer at all, the view's own filters (the opt-in policy and the
+        // submit hold) sit in LiveViewOf, and pruning per issue, over a set keyed by field, would
+        // suppress live issues the engine otherwise reports. A field that never rendered can be
+        // engaged too, since a consumer may notify a change for one, and it is precisely the field
+        // this must not drop: it never arrived, so it cannot have left, and every surface the
+        // default discloses it on (the store a native ValidationMessage reads above all) is one it
+        // reaches without a registration of its own.
         //
         // Collected first: removing from the set while enumerating it throws, and in the common
         // case (a page whose churn is rows arriving, or a virtualized one whose rows stay
@@ -1960,8 +1998,7 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
         {
             foreach (var field in departed)
             {
-                _engagedFields.Remove(field);
-                dropped |= _liveVerdicts.Remove(field);
+                dropped |= LeaveLiveChannel(field).HadVerdict;
             }
 
             if (dropped)
@@ -2028,12 +2065,23 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
         // pending any pass's verdict, only the window's own fire. Left in, that fire would hand
         // it to RunLivePassAsync for a field the window opened for that no longer has anywhere
         // to answer — the pass's own engaged intersect would drop the verdict, but the pass
-        // would still have run for nothing. The same answer as the engagement prune above, and
-        // necessarily so: the accumulator holds a live answer owed to an engaged field, so a
-        // departed field the prune kept engaged (KeptByOverride) keeps its entry. Dropped, its
-        // window's fire would not re-check the value committed before it left, and the message
-        // the override keeps would describe a value the field no longer holds.
-        _pendingDebouncedLiveFields.RemoveWhere(field => HasDeparted(field) && !_engagedFields.Contains(field));
+        // would still have run for nothing. LeftAndNotEngaged says which fields go: a departed
+        // field the engagement prune above took out, and one Forget took out once it has left;
+        // one that prune kept engaged (KeptByOverride) keeps its entry. One delegate serves the
+        // three prunes of this call.
+        Predicate<FieldIdentifier> leftAndNotEngaged = LeftAndNotEngaged;
+        _pendingDebouncedLiveFields.RemoveWhere(leftAndNotEngaged);
+
+        // The record of what a running submit or load displaced takes the same prune, for the
+        // same fields. Pruned here rather than left to that pass's end (GiveBack), so a field
+        // that leaves and returns while the record is open is dropped as one that stays away is.
+        // A field that left before the record opened is out of this prune's reach, and GiveBack
+        // says what becomes of it.
+        if (_displaced is { } displaced)
+        {
+            displaced.LiveFields.RemoveWhere(leftAndNotEngaged);
+            displaced.StoodDownFields.RemoveWhere(leftAndNotEngaged);
+        }
 
         // The verdict store empties whole, and the generation moves with it. The edit counter
         // cannot see this particular change — it counts field changes, and a change to which
@@ -2243,7 +2291,7 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
         NotifyStateChanged();
     }
 
-    /// <summary>Whether the committed change being handled arms or starts a re-answer of the submit rules before its handler returns: a submit-profile live pass, now or behind a window that closes; the refresh after a submit; or the validity check.</summary>
+    /// <summary>Whether the change or forget being handled arms or starts a re-answer of the submit rules before its handler returns: a submit-profile live pass, now or behind a window that closes; the refresh after a submit; or the validity check.</summary>
     /// <returns><see langword="true"/> when one of <see cref="HandleCommittedChange"/>'s branches will leave something <see cref="ReAnswerOnItsWay"/> counts; <see langword="false"/> under a narrowed live profile with nothing else armed, a wait that never passes, or a window that never closes with tracking off and no submit yet.</returns>
     // The same conditions the branches test, read before any of them runs, so the promise can
     // never outrun the arm: a narrowed live profile is no re-answer of the submit rules, a wait
@@ -2271,25 +2319,65 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
             && refreshFires;
     }
 
-    private void HandleFieldChanged(object? sender, FieldChangedEventArgs e)
+    private void HandleFieldChanged(object? sender, FieldChangedEventArgs e) =>
+        HandleEdit([e.FieldIdentifier], forgotten: false);
+
+    /// <summary>Counts one edit of <paramref name="fields"/> and runs what follows it under the promise that a re-answer is on its way: the one field a notification names, or every field one <see cref="Forget"/> call names.</summary>
+    /// <param name="fields">The fields whose values changed; never empty.</param>
+    /// <param name="forgotten">Whether the app changed the values in code and asked for the fields to be forgotten, where a notification reports a committed change.</param>
+    private void HandleEdit(ReadOnlySpan<FieldIdentifier> fields, bool forgotten)
     {
         // First, before anything here can start a pass: a pass reads this counter as it begins
         // and stamps every verdict it writes with what it read, and a later pass reuses a
         // verdict only while the two stamps agree. Bumping it after a pass had already started
-        // would let that pass's verdicts claim to answer for an edit they never saw. The field
+        // would let that pass's verdicts claim to answer for an edit they never saw. Each field
         // joins the edited-past-hold record in the same breath: if the held coverage answer is
-        // served across this edit, this is the one field it must not vouch for.
+        // served across this edit, these are the fields it must not vouch for. The counter moves
+        // once however many fields the edit names, so a forget of several is one edit.
         _editStamp++;
-        _submitCoverage.NoteEdit(e.FieldIdentifier);
+        foreach (var field in fields)
+        {
+            _submitCoverage.NoteEdit(field);
+        }
 
-        // Decided before the touch publishes, from the conditions HandleCommittedChange's branches
-        // arm on (see _reAnswerArmsBeforeReturn). A nested change (a StateChanged handler that
-        // commits one) keeps an outer promise through its own run.
+        // Decided before the first publish (a committed change's touch, a forget's removals),
+        // from the conditions HandleCommittedChange's branches arm on (see
+        // _reAnswerArmsBeforeReturn). A nested change (a StateChanged handler that commits one)
+        // keeps an outer promise through its own run.
         var outerPromise = _reAnswerArmsBeforeReturn;
         _reAnswerArmsBeforeReturn = outerPromise || ChangeArmsReAnswer();
         try
         {
-            HandleCommittedChange(e);
+            if (forgotten)
+            {
+                // A forget is an edit in every way but this one: where a committed change touches
+                // and engages its field, the fields the app changed in code are taken out of each
+                // record that shows something for a field (ForgetAnswers lists them). Everything
+                // after it runs for them as for a committed field, so they scope the checking
+                // indicator of the check this starts, and that check's verdict skips them because
+                // they are no longer engaged.
+                ForgetAnswers(fields);
+            }
+            else
+            {
+                foreach (var field in fields)
+                {
+                    MarkTouched(field);
+
+                    // A notification is a committed change, and a committed change engages the
+                    // field: from here on every live pass answers it — its issue can clear, or
+                    // appear, because of an edit elsewhere — until it leaves the rendered page or
+                    // the page forgets it. Deliberately not folded into MarkTouched: touched is CSS
+                    // disclosure a component may grant on a bare blur, while engagement is the
+                    // engine's record of the fields the live channel answers for. A committed
+                    // change is one way in — including one that empties the field, which is the
+                    // whole of how a cleared box starts speaking; DiscloseLoadedValuesAsync is the
+                    // other, for values a page loaded rather than the visitor typed.
+                    _engagedFields.Add(field);
+                }
+            }
+
+            HandleCommittedChange(fields);
         }
         finally
         {
@@ -2297,25 +2385,80 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
         }
     }
 
-    /// <summary>Marks the committed field touched and engaged, then starts or arms what answers it: the live pass or the live window, the refresh once a submit has run, or the validity check under a window that never closes.</summary>
-    /// <param name="e">The field-changed notification.</param>
-    private void HandleCommittedChange(FieldChangedEventArgs e)
+    /// <summary>Takes <paramref name="field"/> out of the live channel: its engagement, and with it the live verdict filed for it.</summary>
+    /// <param name="field">The field.</param>
+    /// <returns>Whether the field was engaged, and whether a verdict was filed for it; a dropped verdict owes a republish, since the store carried its errors.</returns>
+    // The one removal a departure and a forget share. The verdict goes with the engagement
+    // because the live view reads it only through the engaged set: left behind it would be
+    // unreadable, and then show again, stale, the moment a commit engaged the field once more.
+    private (bool WasEngaged, bool HadVerdict) LeaveLiveChannel(FieldIdentifier field) =>
+        (_engagedFields.Remove(field), _liveVerdicts.Remove(field));
+
+    /// <summary>Makes each of <paramref name="fields"/> a field nobody has answered: not touched, engaged or modified, with no live verdict, no reveal, no stored submit answer, no server issue and no hold-back. Publishes once when that removed anything or moved the gate.</summary>
+    /// <param name="fields">The fields one <see cref="Forget"/> call names.</param>
+    // A field nothing held leaves every view as it was, so a call that names only such fields
+    // publishes nothing here unless it takes a gate down (last paragraph), as a departure with no
+    // verdict filed publishes nothing; the checks the call goes on to start publish as an edit's
+    // do. The store is rebuilt for any removal, not only a dropped verdict: the rebuild raises the
+    // EditContext's notification too, which is what redraws a native input whose modified class has
+    // just gone. The modified flag is Blazor's, read before it is cleared so the publish is owed
+    // only where it was set; other validators' messages for the field, and Blazor's own pending
+    // flag, are not the engine's and stay.
+    //
+    // Out of both reveal ledgers, the field shows nothing of the stored submit answer until a later
+    // submit or server apply reveals it again. The server store and the held-back set say at their
+    // declarations what losing the field means for each, and NoteForgotten says why the registry is
+    // told. The stored submit answer loses the field's entries, errors and advisories: no view
+    // shows them once the field is out of the ledgers, but GateActive counts a stored error whoever
+    // shows it, and one kept here would speak for the value the page has just replaced. The next
+    // check under the submit profile, by default the one this call starts, files what the rules say
+    // of the value the field holds. The stamp that dates the answer stays, because the rest of the
+    // answer is as old as it was.
+    //
+    // The gate latch stays as it was: a forget neither arms nor disarms it. GateActive is read
+    // again after the removals, and the store is rebuilt when its answer differs from the gate the
+    // store carries. So a gate that stood only for an error on the field, the server's or the
+    // stored answer's, goes in the call's publish. A gate an earlier blocked submit or reply armed
+    // can come up afterwards: once a check has filed an error for the field in the stored answer,
+    // no revealed field and no live view shows that error.
+    private void ForgetAnswers(ReadOnlySpan<FieldIdentifier> fields)
     {
-        MarkTouched(e.FieldIdentifier);
+        var removed = false;
+        foreach (var field in fields)
+        {
+            removed |= _touched.Remove(field);
+            var (wasEngaged, hadVerdict) = LeaveLiveChannel(field);
+            removed |= wasEngaged | hadVerdict;
+            removed |= EditContext.IsModified(field);
+            EditContext.MarkAsUnmodified(field);
 
-        // A notification is a committed change, and a committed change engages the field: from
-        // here on every live pass answers it — its issue can clear, or appear, because of an
-        // edit elsewhere — until it leaves the rendered page. Deliberately not folded into
-        // MarkTouched: touched is CSS disclosure a component may grant on a bare blur, while
-        // engagement is the engine's record of the fields the live channel answers for. A
-        // committed change is one way in — including one that empties the field, which is the
-        // whole of how a cleared box starts speaking; DiscloseLoadedValuesAsync is the other,
-        // for values a page loaded rather than the visitor typed.
-        _engagedFields.Add(e.FieldIdentifier);
+            removed |= _revealedErrorFields.Remove(field);
+            removed |= _revealedAdvisoryFields.Remove(field);
+            removed |= _serverErrors.Remove(field);
+            removed |= _serverAdvisories.Remove(field);
+            removed |= _heldBackFields.Remove(field);
+            Registry.NoteForgotten(field);
+            _submitVerdictErrors.Remove(field);
+            _submitVerdictAdvisories.Remove(field);
+        }
 
+        if (removed || GateActive != _storeShowsGate)
+        {
+            RebuildStore();
+        }
+    }
+
+    /// <summary>Starts or arms once what answers an edit of <paramref name="fields"/>, committed or forgotten: the live pass or window, the refresh after a submit, or the validity check.</summary>
+    /// <param name="fields">The fields the edit names.</param>
+    private void HandleCommittedChange(ReadOnlySpan<FieldIdentifier> fields)
+    {
         if (_options.LiveDebounce is { } debounce)
         {
-            _pendingDebouncedLiveFields.Add(e.FieldIdentifier);
+            foreach (var field in fields)
+            {
+                _pendingDebouncedLiveFields.Add(field);
+            }
+
             ScheduleLiveDebounce(debounce);
         }
         else
@@ -2325,7 +2468,7 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
             // run an async rule a second time, since neither could reuse what the other was still
             // computing. So the probe starts only beside a narrowed one.
             var liveAnswersSubmit = LiveRunsSubmitProfile;
-            ObserveBackground(RunLivePassAsync([e.FieldIdentifier]));
+            ObserveBackground(RunLivePassAsync(fields.ToArray()));
 
             if (_options.TrackFormValidity && !liveAnswersSubmit)
             {
@@ -2339,7 +2482,10 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
             // reuse is keyed by rule and stamp rather than by which pass ran first, so a refresh
             // landing ahead of a still-open live window simply does the work and leaves that
             // window's pass nothing to execute — the same total cost in the other order.
-            _pendingRefreshFields.Add(e.FieldIdentifier);
+            foreach (var field in fields)
+            {
+                _pendingRefreshFields.Add(field);
+            }
 
             // The refresh this change arms answers IsFormValid for the whole model, so a validity
             // check armed or waiting beside it is dropped here, at the arm, as ArmDeferredFires
@@ -3005,7 +3151,7 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
         }
     }
 
-    /// <summary>Gives back what a submit or load displaced: restarts the re-check, runs the live check again for its fields still engaged, and owes <see cref="IsFormValid"/> a check where it can be stale; a disposed engine gives back nothing.</summary>
+    /// <summary>Gives back what a submit or load displaced: restarts the re-check, runs the live check again for its fields engaged or not departed, and owes <see cref="IsFormValid"/> a check where it can be stale; a disposed engine gives back nothing.</summary>
     /// <param name="owed">The record the submit or load detached as it ended: all it displaced when it ended without an answer, or only the stood-down fields when a submit landed an answer an edit made while it ran had outdated.</param>
     // A landed submit's record carries no re-check and no cancelled live check, because its answer
     // covers both; its stood-down fields are owed because an edit made while its last check ran
@@ -3024,10 +3170,21 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     // ArmDeferredFires, so a re-check due at zero defers to it rather than being cancelled by it.
     // No refresh is running for it to cancel: a refresh fire between the end and this dispatch
     // waited for it (_giveBacksPending), and this dispatch's ArmDeferredFires arms that refresh
-    // again. A field no longer engaged has left the page and is owed nothing. If another submit
-    // or load has begun since, the live check stands down for it and that one's record keeps the
-    // fields. Every field given back had a committed change or a loaded value, so nothing here
-    // checks a field the visitor only entered and left.
+    // again.
+    //
+    // A field LeftAndNotEngaged names is given nothing. A field Forget took out of the engaged set
+    // is given back unless it has left the page: its verdict is skipped, and the check is what
+    // answers the other engaged fields for the value the page changed. A field that leaves while
+    // the record is open is not given back even if it returns before the end, because the field-set
+    // change that found it gone pruned the record by the same test (OnRenderedFieldsChanged). That
+    // prune reaches no field that left before the record opened, or after the end detached it, so
+    // the test here decides for those: still away and not engaged, the field is given nothing; back
+    // on the page, it is given back. One that left before the record opened came into it with the
+    // scope of the live check the submit or load cancelled: a field of that check's own, or one it
+    // lit for a cancelled re-check. If another submit or load has begun since, the live check
+    // stands down for it and that one's record keeps the fields. Every field given back had a
+    // committed change, a loaded value or a Forget call, so nothing here checks a field the visitor
+    // only entered and left.
     //
     // IsFormValid is owed a check only where it can be stale, because a check where it is not
     // would run an async rule again for an answer already given. It can be stale in four cases:
@@ -3059,7 +3216,7 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
 
         var live = new HashSet<FieldIdentifier>(owed.LiveFields);
         live.UnionWith(owed.StoodDownFields);
-        live.IntersectWith(_engagedFields);
+        live.RemoveWhere(LeftAndNotEngaged);
         if (live.Count > 0)
         {
             if (_options.LiveDebounce is not null)
@@ -3384,10 +3541,10 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     }
 
     /// <summary>Runs a live pass for <paramref name="triggeringFields"/> that answers every engaged field as snapshotted at begin, unless a submit or a load is in flight.</summary>
-    /// <param name="triggeringFields">The field an edit committed, or every field an open debounce window accumulated; they scope the checking indicator, with the fields of a cancelled check this pass answers in its place, while the verdict covers the engaged set.</param>
-    // The indicator shows where the user acted and the verdict covers every field the user has
-    // committed a change to, which is how a cross-field issue clears, or appears, on a field the
-    // triggering edit never named.
+    /// <param name="triggeringFields">The field an edit committed, the fields a Forget call named, every field an open debounce window accumulated, the fields a submit or load gave back, or the fields a load adopted; they scope the checking indicator, with the fields of a cancelled check this pass answers in its place, while the verdict covers the engaged set.</param>
+    // The indicator shows where the user acted, or which fields the page forgot, and the verdict
+    // covers every engaged field, which is how a cross-field issue clears, or appears, on a field
+    // the triggering edit never named.
     private async Task RunLivePassAsync(IReadOnlyCollection<FieldIdentifier> triggeringFields)
     {
         if (SubmitInFlight || LoadInFlight)
@@ -3457,8 +3614,8 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
                 // skipped one, which is what lets a cross-field error clear when the fixing edit
                 // lands on the OTHER field; the complement is the blank-row silence, where a
                 // field never engaged gets no entry at all. Intersected with the engaged set as
-                // it stands here, so a field pruned mid-pass — it left the page — does not have
-                // its entry restored.
+                // it stands here, so a field pruned mid-pass (it left the page, or Forget named
+                // it) does not have its entry restored.
                 var byField = GroupByResolvedField(ResolveEach(report.Issues));
                 foreach (var field in engagedSnapshot)
                 {
@@ -4071,6 +4228,19 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     private bool HasDeparted(FieldIdentifier field) =>
         Registry.HasEverRegistered(field) && !IsRendered(field);
 
+    /// <summary>Whether <paramref name="field"/> has left the page and is not engaged, which makes it a field no live check is owed to.</summary>
+    /// <param name="field">The field.</param>
+    /// <returns><see langword="true"/> for a departed field that is not engaged; <see langword="false"/> for a field on the page, one nothing ever registered, or a departed one still engaged.</returns>
+    // The one test that drops a field from the open live window, from the record of what a running
+    // submit or load displaced (both in OnRenderedFieldsChanged) and from what the end of that pass
+    // gives back (GiveBack). A departed field the override keeps engaged (KeptByOverride) keeps its
+    // check: dropped, the value committed before it left would go unchecked, and the message the
+    // override keeps would describe a value the field no longer holds. A field Forget took out of
+    // the engaged set keeps its check while it is on the page, because that check is what answers
+    // the other engaged fields, and loses it once it has left.
+    private bool LeftAndNotEngaged(FieldIdentifier field) =>
+        HasDeparted(field) && !_engagedFields.Contains(field);
+
     /// <summary>Which of the departed <paramref name="departed"/> fields stay engaged: under <see cref="LiveIssueDisclosure.EngagedAndVisible"/>, each whose live view shows an issue whose path still resolves to it.</summary>
     /// <param name="departed">Engaged fields that have left the page.</param>
     /// <returns>The fields whose live message shows and still describes them; <see langword="null"/> under any other policy, or when no departed field's view shows an issue.</returns>
@@ -4191,15 +4361,16 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     // The EditContext API takes writes, so the projection runs at every round that moves what the
     // store projects, and the store between rebuilds is what the views said the last time a
     // source moved. Those rounds: a pass's verdict apply, a server apply, a fault report, a
-    // departure that dropped a filed verdict, a field-set change that turns the gate on or off
-    // through the visibility of a revealed field or a server error's field, a field-set change
-    // that took down a gate the store still carries, and under EngagedAndVisible a field-set
-    // change with verdicts standing. The gate issue enters the store here alone, so
-    // _storeShowsGate is written here alone. A hold starting or stopping, before the first
-    // answered submit or server apply, on a field that is engaged, has an issue filed and has not
-    // departed rewrites that field's entries alone (PatchStoreFor, from OnHeldStateChanged). A
-    // round that moves only a pass's own state or the submit coverage notifies without rebuilding
-    // (PublishPassStateAsync, and the validity probe's ends).
+    // Forget call that removed anything or moved the gate, a departure that dropped a filed
+    // verdict, a field-set change that turns the gate on or off through the visibility of a
+    // revealed field or a server error's field, a field-set change that took down a gate the store
+    // still carries, and under EngagedAndVisible a field-set change with verdicts standing. The
+    // gate issue enters the store here alone, so _storeShowsGate is written here alone. A hold
+    // starting or stopping, before the first answered submit or server apply, on a field that is
+    // engaged, has an issue filed and has not departed rewrites that field's entries alone
+    // (PatchStoreFor, from OnHeldStateChanged). A round that moves only a pass's own state or the
+    // submit coverage notifies without rebuilding (PublishPassStateAsync, and the validity probe's
+    // ends).
     private void RebuildStore()
     {
         _store.Clear();
@@ -4679,18 +4850,18 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
     /// <param name="issues">The server's issues for the marked request.</param>
     /// <param name="sentAt">The mark taken as the request was sent.</param>
     /// <returns><see langword="true"/> when the reply was applied; <see langword="false"/> when it was dropped.</returns>
-    // Dropped exactly when the mark is no longer current (IsCurrent): an edit since the mark, or a
-    // load, which moves the edit stamp as it begins; a rendered-field-set change, which moves the
-    // generation; or a mark another engine took. A field arriving drops the reply as a field
-    // leaving does, which is wider than the refresh rule in SupersedesServerAnswer, where a field
-    // arriving leaves an applied reply standing. The two answer different questions. This one asks
-    // whether the reply was computed for the form as it stands, and a reply to a request sent
-    // before the page's fields changed was not. That one asks whether a re-check knows more than a
-    // reply already applied to this form. A disposed engine drops its own marks too, since a page
-    // that held it across a reset is applying to a form no longer on the page. The test reads
-    // nothing else and writes nothing, so a dropped reply leaves every source, the message store,
-    // focus and both events exactly as they were. The default mark carries no token, so it is
-    // never current, and it applies as the unmarked overload does.
+    // Dropped exactly when the mark is no longer current (IsCurrent): an edit since the mark, a
+    // Forget call that names a field, or a load, each of which moves the edit stamp; a
+    // rendered-field-set change, which moves the generation; or a mark another engine took. A field
+    // arriving drops the reply as a field leaving does, which is wider than the refresh rule in
+    // SupersedesServerAnswer, where a field arriving leaves an applied reply standing. The two
+    // answer different questions. This one asks whether the reply was computed for the form as it
+    // stands, and a reply to a request sent before the page's fields changed was not. That one asks
+    // whether a re-check knows more than a reply already applied to this form. A disposed engine
+    // drops its own marks too, since a page that held it across a reset is applying to a form no
+    // longer on the page. The test reads nothing else and writes nothing, so a dropped reply leaves
+    // every source, the message store, focus and both events exactly as they were. The default mark
+    // carries no token, so it is never current, and it applies as the unmarked overload does.
     public bool ApplyServerIssues(IEnumerable<ValidationIssue> issues, ServerRequestMark sentAt)
     {
         ArgumentNullException.ThrowIfNull(issues);
@@ -4818,16 +4989,17 @@ public sealed class FormidableEngine<TModel> : IFormidableEngine, IValidatingFie
         foreach (var (issue, field) in landing)
         {
             // A server apply is a disclosure event: it only ever unions, so the ledger takes the
-            // field in and the views watch it from here until the form passes or resets — the
-            // client's own last answer for it included, unless that answer is older than the
-            // latest edit. Then the field joins the held-back set, and its submit view shows the
-            // server's answer alone until an answer for the values as they stand replaces the
-            // stored one; a field the ledgers already reveal for this kind of issue, and not held
-            // back, keeps its client answer. The hold is the whole field's while the test is per
-            // issue, so a field revealed as an advisory site but not as an error site loses its
-            // client warning when the reply brings it an error. The two ledgers are separate
-            // because the two channels reveal independently: a field can be an advisory site
-            // without ever having been an error site, and keeps its advisory refreshed either way.
+            // field in and the views watch it from here until the form passes or resets, or the
+            // page forgets the field — the client's own last answer for it included, unless that
+            // answer is older than the latest edit. Then the field joins the held-back set, and its
+            // submit view shows the server's answer alone until an answer for the values as they
+            // stand replaces the stored one; a field the ledgers already reveal for this kind of
+            // issue, and not held back, keeps its client answer. The hold is the whole field's
+            // while the test is per issue, so a field revealed as an advisory site but not as an
+            // error site loses its client warning when the reply brings it an error. The two
+            // ledgers are separate because the two channels reveal independently: a field can be an
+            // advisory site without ever having been an error site, and keeps its advisory
+            // refreshed either way.
             var shownBefore = issue.Severity == ValidationSeverity.Error
                 ? ClientErrorsShown(field)
                 : ClientAdvisoriesShown(field);

@@ -493,6 +493,26 @@ public sealed class FormidableValidator<TModel> : ComponentBase, IDisposable
     public async Task<bool> FocusFirstErrorAsync() =>
         !_disposed && await FirstErrorFocus.MoveAsync(Services, RequireEngine(), FocusFallback, PrepareFocus);
 
+    /// <summary>Says the app changed these fields' values in code, through <see cref="IFormidableEngine.Forget"/>: each is treated as never answered, and the form is checked once for the call, as for a committed change. Values are left alone.</summary>
+    /// <param name="fields">The fields whose values the app changed; a field named twice counts once.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="fields"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">No engine has been built yet.</exception>
+    /// <remarks>
+    /// The contract is <see cref="IFormidableEngine.Forget"/>'s. Once this component is disposed the call
+    /// is dropped: nothing is forgotten and no check starts. Call it from the renderer's
+    /// synchronization context.
+    /// </remarks>
+    public void Forget(params FieldIdentifier[] fields)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        if (_disposed)
+        {
+            return;
+        }
+
+        RequireEngine().Forget(fields);
+    }
+
     /// <summary>Applies a server reply's issues through <see cref="IFormidableEngine.ApplyServerIssues(IEnumerable{ValidationIssue})"/> as the server's current answer; unlike <see cref="FormidableForm{TModel}.ApplyServerIssues(IEnumerable{ValidationIssue})"/>, it moves no focus.</summary>
     /// <param name="issues">The server's current issues; enumerated once.</param>
     /// <exception cref="ArgumentNullException"><paramref name="issues"/> is <see langword="null"/>.</exception>
