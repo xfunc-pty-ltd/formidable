@@ -56,3 +56,11 @@ updates:
       - dependency-name: "Microsoft.Extensions.DependencyInjection.Abstractions"
       - dependency-name: "Microsoft.AspNetCore.Components.Web"
       - dependency-name: "FluentValidation"
+      # The samples target net10.0, and Microsoft.AspNetCore.Components.WebAssembly 11.x targets
+      # net11.0 only. These two entries hold the next major back until the samples move to
+      # .NET 11, which is done by hand, and are lifted then. Dependabot still proposes their
+      # patches.
+      - dependency-name: "Microsoft.AspNetCore.Components.WebAssembly"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.AspNetCore.Components.WebAssembly.DevServer"
+        update-types: ["version-update:semver-major"]
