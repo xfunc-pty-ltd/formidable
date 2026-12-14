@@ -133,7 +133,7 @@ public class FormidableEngineDebounceOrderTests
         var order = new EngineOrder { Description = "Quarterly refresh", Customer = customer };
         var validator = new GatedChannelSeparatingValidator();
         var editContext = new EditContext(order);
-        var time = new FakeTimeProvider();
+        var time = new CountingTimeProvider(new FakeTimeProvider());
         using var engine = new FormidableEngine<EngineOrder>(
             order, editContext,
             new FluentValidationModelValidator<EngineOrder>(validator),
@@ -164,8 +164,14 @@ public class FormidableEngineDebounceOrderTests
         Assert.Contains(engine.GetIssues(description), i => i.Message == SubmitMessage);
 
         var liveSettled = Quiescence(engine);
+        var armsBefore = time.Changes;
         validator.Gate.SetResult();
         await liveSettled;
+
+        // The check can end on a worker thread, and its end arms the window that waited for it in a
+        // dispatch of its own after the one that cleared IsValidating. The clock moves only once
+        // that arm has landed, or the window would come due on a clock nothing advances again.
+        Assert.True(await EngineTestSync.UntilAsync(() => time.Changes > armsBefore), "the waiting window was never armed");
         validator.Reset();
 
         // The live pass landed; the refresh it held up still owes the submit channel its answer.
@@ -194,7 +200,7 @@ public class FormidableEngineDebounceOrderTests
         var order = new EngineOrder { Description = "Quarterly refresh", Customer = customer };
         var validator = new GatedChannelSeparatingValidator();
         var editContext = new EditContext(order);
-        var time = new FakeTimeProvider();
+        var time = new CountingTimeProvider(new FakeTimeProvider());
         using var engine = new FormidableEngine<EngineOrder>(
             order, editContext,
             new FluentValidationModelValidator<EngineOrder>(validator),
@@ -230,8 +236,14 @@ public class FormidableEngineDebounceOrderTests
         Assert.Contains(engine.GetIssues(description), i => i.Message == SubmitMessage);
 
         var refreshSettled = Quiescence(engine);
+        var armsBefore = time.Changes;
         validator.Gate.SetResult();
         await refreshSettled;
+
+        // The check can end on a worker thread, and its end arms the window that waited for it in a
+        // dispatch of its own after the one that cleared IsValidating. The clock moves only once
+        // that arm has landed, or the window would come due on a clock nothing advances again.
+        Assert.True(await EngineTestSync.UntilAsync(() => time.Changes > armsBefore), "the waiting window was never armed");
 
         // The refresh landed both rules: the submit channel is current, and the draft failure it
         // computed waits for the live channel to disclose it.

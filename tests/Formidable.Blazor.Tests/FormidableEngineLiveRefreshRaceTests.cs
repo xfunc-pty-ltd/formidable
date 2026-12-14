@@ -59,7 +59,7 @@ public class FormidableEngineLiveRefreshRaceTests
         var order = new EngineOrder { Customer = customer };
         var validator = new SlowLiveRuleValidator();
         var editContext = new EditContext(order);
-        var time = new FakeTimeProvider();
+        var time = new CountingTimeProvider(new FakeTimeProvider());
         using var engine = new FormidableEngine<EngineOrder>(
             order, editContext,
             new FluentValidationModelValidator<EngineOrder>(validator),
@@ -89,8 +89,14 @@ public class FormidableEngineLiveRefreshRaceTests
         time.Advance(TimeSpan.FromMilliseconds(301));
 
         var liveSettled = Quiescence(engine);
+        var armsBefore = time.Changes;
         validator.Gate.SetResult();
         await liveSettled;
+
+        // The check can end on a worker thread, and its end arms the window that waited for it in a
+        // dispatch of its own after the one that cleared IsValidating. The clock moves only once
+        // that arm has landed, or the window would come due on a clock nothing advances again.
+        Assert.True(await EngineTestSync.UntilAsync(() => time.Changes > armsBefore), "the waiting window was never armed");
 
         // Deferred, not cancelled. The live pass that just landed owns the client's submit
         // projection and has cleared its own error; the server's answer is untouched, because

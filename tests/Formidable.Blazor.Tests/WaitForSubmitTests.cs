@@ -1354,7 +1354,10 @@ public class WaitForSubmitTests : BunitContext
             }
         };
 
-        host.Render(parameters => parameters.Add(p => p.ShowInput, true));
+        // Set on the component, not through bUnit's Render: that call ends by rethrowing whatever
+        // has reached the renderer's unhandled path, and the posted throw can get there first.
+        await cut.InvokeAsync(() => host.Instance.SetParametersAsync(ParameterView.FromDictionary(
+            new Dictionary<string, object?> { [nameof(BoundaryInputHost.ShowInput)] = true })));
         await Settle(cut);
         await Settle(cut);
         Assert.False(armed);

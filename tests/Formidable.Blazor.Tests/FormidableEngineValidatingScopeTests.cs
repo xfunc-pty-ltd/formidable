@@ -408,7 +408,7 @@ public class FormidableEngineValidatingScopeTests
         var order = new EngineOrder { Description = "Quarterly refresh", Customer = customer };
         var validator = new GatedChannelSeparatingValidator();
         var editContext = new EditContext(order);
-        var time = new FakeTimeProvider();
+        var time = new CountingTimeProvider(new FakeTimeProvider());
         using var engine = new FormidableEngine<EngineOrder>(
             order, editContext,
             new FluentValidationModelValidator<EngineOrder>(validator),
@@ -468,8 +468,14 @@ public class FormidableEngineValidatingScopeTests
         // the gate already completed is what lets the deferred live pass, and the second edit's
         // own refresh behind it, both resolve without a rendezvous of their own, exactly as an
         // already-settled async rule would for a real validator.
+        var armsBefore = time.Changes;
         validator.Gate.SetResult();
         await refreshASettled;
+
+        // The check can end on a worker thread, and its end arms the window that waited for it in a
+        // dispatch of its own after the one that cleared IsValidating. The clock moves only once
+        // that arm has landed, or the window would come due on a clock nothing advances again.
+        Assert.True(await EngineTestSync.UntilAsync(() => time.Changes > armsBefore), "the waiting window was never armed");
 
         // The first refresh's own verdict landed - had the debounced pass cancelled it instead,
         // this stays stuck on the stale submit-time message forever (nothing left re-arms a
