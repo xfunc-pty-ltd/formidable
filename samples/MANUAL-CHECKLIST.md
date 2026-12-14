@@ -256,6 +256,14 @@ Work top to bottom: the steps build on each other.
 - [ ] **Required marks, in devtools.** Both radios carry `aria-required="true"`, and every star
       carries `aria-hidden="true"`. So the accessibility pane computes the Destination input's
       name as `Destination`, with no star in it
+- [ ] **A field the page empties, in both colour schemes.** Steps 15 to 19 walk as written on
+      the third form, whose card matches the *Without a summary* card above it. City and Suburb
+      each wear an asterisk. At step 16, Suburb's message slides closed and its red border goes,
+      though the box still reads *Choose…*
+- [ ] At step 17, as you pick Melbourne, Suburb's green border gives way to the neutral one, with
+      no red border and no spinner in between, in both colour schemes. Its asterisk stays. Before
+      step 18, with focus still in City, press Tab into Suburb and Tab again to leave it: nothing
+      changes
 
 ### Severity levels
 

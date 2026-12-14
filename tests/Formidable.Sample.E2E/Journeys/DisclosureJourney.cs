@@ -21,6 +21,8 @@ public sealed class DisclosureJourney(SampleAppFixture app)
     private const string TravelerNameRequired = "Traveler name is required";
     private const string HiddenIssueGate =
         "The form cannot be submitted because information that is not currently displayed is invalid.";
+    private const string CityRequired = "Choose a city";
+    private const string SuburbRequired = "Choose a suburb";
 
     [E2EFact]
     public async Task Suppression_reveal_and_the_defensive_gate()
@@ -53,10 +55,9 @@ public sealed class DisclosureJourney(SampleAppFixture app)
         await Field(page, "accommodationtype").SelectOptionAsync("Hotel");
         await page.GetByRole(AriaRole.Button, new() { Name = "Submit", Exact = true }).ClickAsync();
         await SummaryEntry(page, HiddenIssueGate).ClickAsync();
-        // The page holds two forms since the summary-less variant landed, and both carry the
-        // model-level id shape, so the bare tail-match is ambiguous under strict mode. The gate
-        // entry that was clicked belongs to the form that renders the summary, so that is the
-        // form whose focus is asserted.
+        // The page holds three forms, and each carries the model-level id shape, so the bare
+        // tail-match is ambiguous under strict mode. The gate entry that was clicked belongs to
+        // the form that renders the summary, so that is the form whose focus is asserted.
         await Expect(page.Locator("form[id$='-form']")
             .Filter(new() { Has = page.Locator(".formidable-summary") })).ToBeFocusedAsync();
 
@@ -114,12 +115,16 @@ public sealed class DisclosureJourney(SampleAppFixture app)
     {
         await using var session = await app.NewPageAsync("/disclosure");
         var page = session.Page;
-        var marks = page.Locator("span.formidable-required");
-        var legendMark = page.Locator("legend span.formidable-required");
 
-        // On load the summary-less variant renders no fields, so every mark on screen belongs to
-        // the form above: Destination's, inside its label, and the accommodation question's,
-        // which is the one in a legend.
+        // The marks counted are the first form's, the one that renders the summary: the
+        // summary-less variant renders no fields on load, and the third form's City and Suburb
+        // each carry a mark of their own.
+        var form = page.Locator("form").Filter(new() { Has = page.Locator(".formidable-summary") });
+        var marks = form.Locator("span.formidable-required");
+        var legendMark = form.Locator("legend span.formidable-required");
+
+        // Destination's mark, inside its label, and the accommodation question's, which is the
+        // one in a legend.
         await Expect(marks).ToHaveCountAsync(2);
         await Expect(legendMark).ToHaveTextAsync("*");
         await Expect(legendMark).ToHaveAttributeAsync("aria-hidden", "true");
@@ -148,7 +153,7 @@ public sealed class DisclosureJourney(SampleAppFixture app)
     /// error is on screen to explain the block instead. A later submit with those fields hidden
     /// brings it back, and showing them again takes it away. The list is addressed by the model-level
     /// id convention (the form id plus <c>-messages</c>); only the variant renders one, so the
-    /// tail-match is unambiguous even though the page holds two forms. The variant's own
+    /// tail-match is unambiguous even though the page holds three forms. The variant's own
     /// options set <c>InlineMessageLive</c>, since the list is the only surface the gate has on a
     /// form with no summary — the persistent element itself must announce, not merely display.
     /// </summary>
@@ -216,5 +221,88 @@ public sealed class DisclosureJourney(SampleAppFixture app)
         await page.Keyboard.PressAsync("Enter");
 
         await Expect(MessagesFor(page, "destination")).ToHaveTextAsync([DestinationRequired]);
+    }
+
+    /// <summary>
+    /// The page's third form: a field the page empties in code because the field it depends on
+    /// changed. A suburb belongs to one city, so every change of city empties Suburb and the page
+    /// calls the form's <c>Forget</c> for it. Suburb then reads as a field nobody has answered:
+    /// empty, no message and no state class, both when a blocked submit had shown its message and
+    /// when the person had picked a suburb since. The next submit checks it as it stands, is
+    /// blocked by it and shows its message again. Mutation that must break it: the page empties
+    /// Suburb and leaves out the <c>Forget</c> call, so the submit's "Choose a suburb" stays
+    /// through the first pick of a city.
+    /// </summary>
+    [E2EFact]
+    public async Task A_field_the_page_empties_stays_silent_until_the_next_submit()
+    {
+        await using var session = await app.NewPageAsync("/disclosure");
+        var page = session.Page;
+        var variant = page.Locator("#emptied-field-variant");
+        var city = Field(variant, "city");
+        var suburb = Field(variant, "suburb");
+        var bookStay = variant.GetByRole(AriaRole.Button, new() { Name = "Book stay", Exact = true });
+        var status = variant.Locator("p[role='status']");
+
+        // A blocked submit shows both messages, so Suburb is a field a submit has shown: one this
+        // page otherwise keeps showing until a submit goes through.
+        await bookStay.ClickAsync();
+        await Expect(MessagesFor(variant, "city")).ToHaveTextAsync([CityRequired]);
+        await Expect(MessagesFor(variant, "suburb")).ToHaveTextAsync([SuburbRequired]);
+        await Expect(suburb).ToHaveClassAsync(StateClass("invalid"));
+
+        // The first city forgets Suburb: the message that submit showed goes, though the box is
+        // as empty as it was.
+        await city.SelectOptionAsync("Adelaide");
+        await Expect(MessagesFor(variant, "city")).ToHaveCountAsync(0);
+        await Expect(MessagesFor(variant, "suburb")).ToHaveCountAsync(0);
+        await Expect(suburb).Not.ToHaveClassAsync(StateClass("invalid"));
+        await Expect(suburb).ToHaveValueAsync(string.Empty);
+
+        // The person picks a suburb, which answers it again.
+        await suburb.SelectOptionAsync("Glenelg");
+        await Expect(suburb).ToHaveClassAsync(StateClass("valid"));
+
+        // A new city empties Suburb in code. The valid class going is the anchor the asserts after
+        // it wait behind: without the forget, Suburb keeps that class until the check the city's
+        // change starts has answered, and that answer brings the invalid class and the message
+        // with it, so the asserts below read it.
+        await city.SelectOptionAsync("Melbourne");
+        await Expect(suburb).Not.ToHaveClassAsync(StateClass("valid"));
+        await Expect(suburb).ToHaveValueAsync(string.Empty);
+
+        // A submit has answered on this form, so the city's change is also followed by a re-check
+        // of the whole form, RefreshDebounce (300 ms, which the page leaves unset) after it. The
+        // absences below pass on their first evaluation, so the wait is what puts them behind
+        // that re-check: a message it brought back for Suburb would be read here, where without
+        // the wait the next click, a submit, would cover it. The same settle the server journey
+        // takes for its own absences, sized at twice the re-check's wait.
+        await page.WaitForTimeoutAsync(600);
+        await Expect(MessagesFor(variant, "suburb")).ToHaveCountAsync(0);
+        await Expect(suburb).Not.ToHaveClassAsync(AnyStateClass);
+
+        // Suburb is silent but still required: the mark and aria-required come from the rule,
+        // which still demands a suburb.
+        await Expect(variant.Locator("span.formidable-required")).ToHaveCountAsync(2);
+        await Expect(suburb).ToHaveAttributeAsync("aria-required", "true");
+        await Expect(city).ToHaveClassAsync(StateClass("valid"));
+
+        // The next submit checks Suburb as it stands: blocked by it, its message back.
+        await bookStay.ClickAsync();
+        await Expect(MessagesFor(variant, "suburb")).ToHaveTextAsync([SuburbRequired]);
+        await Expect(suburb).ToHaveClassAsync(StateClass("invalid"));
+
+        // A suburb of the new city answers it, and the stay goes through.
+        await suburb.SelectOptionAsync("Fitzroy");
+        await Expect(MessagesFor(variant, "suburb")).ToHaveCountAsync(0);
+        await bookStay.ClickAsync();
+        await Expect(status).ToHaveTextAsync("Submitted: the stay checks out.");
+
+        // Another city empties Suburb again, and the submit that follows is refused, so the line
+        // that said the stay went through goes.
+        await city.SelectOptionAsync("Adelaide");
+        await bookStay.ClickAsync();
+        await Expect(MessagesFor(variant, "suburb")).ToHaveTextAsync([SuburbRequired]);
+        await Expect(status).ToHaveTextAsync(string.Empty);
     }
 }

@@ -12,6 +12,7 @@ public static class SharedValidatorRegistration
         services.AddScoped<IValidator<QuickContact>, QuickContactValidator>();
         services.AddScoped<IValidator<DraftedBrief>, DraftedBriefValidator>();
         services.AddScoped<IValidator<TravelRequest>, TravelRequestValidator>();
+        services.AddScoped<IValidator<TripStay>, TripStayValidator>();
         services.AddScoped<IValidator<Roster>, RosterValidator>();
         services.AddScoped<IValidator<Handle>, HandleValidator>();
         services.AddScoped<IValidator<Listing>, ListingValidator>();

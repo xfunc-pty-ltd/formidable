@@ -2,9 +2,9 @@
 
 <PageTitle>Progressive disclosure</PageTitle>
 <h1>Progressive disclosure</h1>
-<p>This page shows progressive disclosure (which messages a form shows, and when) on fields that come and go. A submit keeps the error of a field you have hidden out of the form, unless an earlier submit already showed it.</p>
+<p>This page shows progressive disclosure (which messages a form shows, and when) on fields that come and go, and on a field the page empties when another answer changes. A submit keeps the error of a field you have hidden out of the form, unless an earlier submit already showed it.</p>
 
-<TeachingPanel CodeFiles="@(new[] { "TravelRequest.cs", "Disclosure.razor", "Disclosure.razor.cs" })">
+<TeachingPanel CodeFiles="@(new[] { "TravelRequest.cs", "TripStay.cs", "Disclosure.razor", "Disclosure.razor.cs" })">
     <TryIt>
         <ol>
             <li>Click <strong>Show traveler details</strong>.<div class="teaching__result"><span class="teaching__label">You see:</span> <strong>Traveler name</strong> appears with an asterisk and no message.</div></li>
@@ -21,6 +21,11 @@
             <li>Click <strong>Show trip details</strong>, then click <strong>Request trip</strong>.<div class="teaching__result"><span class="teaching__label">You see:</span> three messages under the fields, and the message at the top clears.</div></li>
             <li>Fill in <strong>Destination</strong> and <strong>Traveler name</strong>, choose <strong>Yes</strong>, and click <strong>Request trip</strong>.<div class="teaching__result"><span class="teaching__label">You see:</span> "The form cannot be submitted because information that is not currently displayed is invalid." at the top of that form, and it stays with the trip details shown.</div><div class="teaching__why"><span class="teaching__label">Why:</span> A Yes makes <strong>Type</strong> required, and this form has no <strong>Type</strong> box to show its message.</div></li>
             <li>Choose <strong>No</strong>, then click <strong>Request trip</strong>.<div class="teaching__result"><span class="teaching__label">You see:</span> the message at the top clears as you choose, then "Submitted" in that form's status line.</div></li>
+            <li>Under <strong>A field the page empties</strong>, click <strong>Book stay</strong>.<div class="teaching__result"><span class="teaching__label">You see:</span> "Choose a city" under <strong>City</strong> and "Choose a suburb" under <strong>Suburb</strong>.</div></li>
+            <li>Pick <strong>Adelaide</strong> under <strong>City</strong>.<div class="teaching__result"><span class="teaching__label">You see:</span> both messages clear, though <strong>Suburb</strong> is still empty.</div><div class="teaching__why"><span class="teaching__label">Why:</span> Each change of city makes the page empty <strong>Suburb</strong> and tell the form to forget it. A forgotten field stays quiet, even if a submit has already shown its message.</div></li>
+            <li>Pick <strong>Glenelg</strong> under <strong>Suburb</strong>, then <strong>Melbourne</strong> under <strong>City</strong>.<div class="teaching__result"><span class="teaching__label">You see:</span> <strong>Suburb</strong> back on <strong>Choose…</strong>, listing Melbourne's suburbs, with no message and no green or red border.</div><div class="teaching__why"><span class="teaching__label">Why:</span> Glenelg is in Adelaide, so the page empties <strong>Suburb</strong> again and the form forgets that you picked one.</div></li>
+            <li>Click <strong>Book stay</strong>.<div class="teaching__result"><span class="teaching__label">You see:</span> "Choose a suburb" under <strong>Suburb</strong> again.</div><div class="teaching__why"><span class="teaching__label">Why:</span> A submit checks every field, forgotten or not.</div></li>
+            <li>Pick <strong>Fitzroy</strong> under <strong>Suburb</strong>, then click <strong>Book stay</strong>.<div class="teaching__result"><span class="teaching__label">You see:</span> "Submitted" in that form's status line.</div></li>
         </ol>
     </TryIt>
     <Rules>
@@ -31,6 +36,7 @@
             <li><strong>Type</strong>: required when you answer <strong>Yes</strong>.</li>
             <li><strong>Special requirements</strong>: required when <strong>Type</strong> is <strong>Accessible</strong>.</li>
             <li><strong>Without a summary</strong>: the same validator, on a form with only <strong>Destination</strong>, <strong>Traveler name</strong> and the question. Answer <strong>Yes</strong> and this form cannot submit: <strong>Type</strong> is required, this form has no <strong>Type</strong> box, so the form's message explains the block. Answer <strong>No</strong> to submit.</li>
+            <li><strong>A field the page empties</strong>: a validator of its own. <strong>City</strong> and <strong>Suburb</strong> are both required, and <strong>Suburb</strong> lists only the suburbs of the city chosen.</li>
         </ul>
     </Rules>
     <HowItWorks>
@@ -48,6 +54,11 @@
         <p>Every asterisk is <code>aria-hidden</code>, so no label or legend reads a star aloud. The inputs carry <code>aria-required</code> instead, the two radios included: this page writes it on the radios by hand, the way Formidable's own inputs, such as <code>FormidableInputText</code>, write it for themselves.</p>
         <p>When a submit is blocked and every failing field is hidden, the form adds a message about itself: "The form cannot be submitted because information that is not currently displayed is invalid." It adds one even when an earlier submit showed those errors, since their messages left with their fields. The error summary then lists them, with the form's message beside them, and that message clears the moment one of those fields comes back.</p>
         <p>The error summary is only one of the places the form's message shows. The <strong>Without a summary</strong> form has no <code>FormidableSummary</code>, so a <code>FormidableModelMessage</code> (a list for messages about the form rather than a field) shows it instead.</p>
+        <p>The third form, <strong>A field the page empties</strong>, has a field that depends on another one. Each city has its own suburbs, so a suburb picked for one city means nothing in the next. When <strong>City</strong> changes, the page empties <strong>Suburb</strong> in code and calls the form's <code>Forget</code> for it.</p>
+        <p>The page does both because each does one job. Writing a value tells the form nothing, and <code>Forget</code> writes no value. Without the call, the check your change to <strong>City</strong> starts would judge the empty <strong>Suburb</strong>, and "Choose a suburb" would show under a list you have not touched since.</p>
+        <p><code>Forget</code> makes the form treat <strong>Suburb</strong> as a field nobody has answered, the way a field stands when it first appears. It shows no message and no colour until you pick a suburb or a submit checks it, even if an earlier submit showed its message. Its asterisk stays, because the rule still requires a suburb.</p>
+        <p>A forgotten field is quiet, not excused. A submit checks it as it stands, is blocked while it is empty, and shows its message again.</p>
+        <p>One call counts as one change to the form, however many fields it names, so the form checks itself once for it. Two other cases need something else. When a whole object starts over, replace it with a new one: its fields are new to the form, so no call is needed. When the value set in code should be judged at once, tell the form it changed with <code>NotifyChanged()</code>, as the first form's handlers do, instead of calling <code>Forget</code>.</p>
     </HowItWorks>
     <Demo>
         <FormidableForm Model="_request" Options="_options" OnValidSubmit="HandleValid"
@@ -181,6 +192,42 @@
             </FormidableForm>
 
             <p role="status">@_inlineStatus</p>
+        </section>
+
+        <section id="emptied-field-variant" class="form-card">
+            <h2>A field the page empties</h2>
+            <p>A suburb belongs to one city, so picking another <strong>City</strong> empties <strong>Suburb</strong>.
+                The page then calls the form's <code>Forget</code> for it, so <strong>Suburb</strong> stays quiet until
+                you pick a suburb or click <strong>Book stay</strong>.</p>
+
+            <FormidableForm @ref="_stayForm" Model="_stay" OnValidSubmit="HandleStayValid" OnInvalidSubmit="ClearStayStatus">
+                <div class="field">
+                    <label for="@CityId">City <FormidableRequiredIndicator For="() => _stay.City" /></label>
+                    <FormidableInputSelect @bind-Value="_stay.City" @bind-Value:after="ForgetSuburb">
+                        <option value="">Choose…</option>
+                        @foreach (var city in SuburbsByCity.Keys)
+                        {
+                            <option>@city</option>
+                        }
+                    </FormidableInputSelect>
+                    <FormidableFieldMessage For="() => _stay.City" />
+                </div>
+                <div class="field">
+                    <label for="@SuburbId">Suburb <FormidableRequiredIndicator For="() => _stay.Suburb" /></label>
+                    <FormidableInputSelect @bind-Value="_stay.Suburb">
+                        <option value="">Choose…</option>
+                        @foreach (var suburb in SuburbsOfCity)
+                        {
+                            <option>@suburb</option>
+                        }
+                    </FormidableInputSelect>
+                    <FormidableFieldMessage For="() => _stay.Suburb" />
+                </div>
+
+                <div class="actions"><button type="submit" class="primary">Book stay</button></div>
+            </FormidableForm>
+
+            <p role="status">@_stayStatus</p>
         </section>
     </Demo>
 </TeachingPanel>
